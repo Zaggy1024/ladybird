@@ -11,6 +11,7 @@
 #include <LibMain/Main.h>
 #include <LibPlatformFeatures/Build.h>
 #include <LibPlatformFeatures/SystemFacts.h>
+#include <SystemProbe/AMDGPUDescription.h>
 #include <SystemProbe/FFmpegDescription.h>
 #include <SystemProbe/OpenSSLDescription.h>
 #include <SystemProbe/VAAPIDescription.h>
@@ -44,6 +45,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     if constexpr (PlatformFeatures::this_build.paints_through_vulkan)
         facts.gpu = describe_gpu_through_vulkan(preferred_device, render_node);
     if constexpr (PlatformFeatures::this_build.decodes_video_through_vulkan()) {
+        if (facts.gpu.has_value() && render_node.has_value())
+            facts.gpu->amd_vcn_firmware_version = describe_amd_vcn_firmware_version(*render_node);
         facts.bundled_ffmpeg = describe_bundled_ffmpeg();
         if (facts.bundled_ffmpeg.has_value())
             facts.system_ffmpeg = describe_system_ffmpeg();

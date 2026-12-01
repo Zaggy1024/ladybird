@@ -125,6 +125,8 @@ JsonObject SystemFacts::to_json() const
         gpu_object.set("h265"sv, video_decode_to_json(gpu->h265));
         gpu_object.set("vp9"sv, video_decode_to_json(gpu->vp9));
         gpu_object.set("av1"sv, video_decode_to_json(gpu->av1));
+        if (gpu->amd_vcn_firmware_version.has_value())
+            gpu_object.set("amd_vcn_firmware_version"sv, *gpu->amd_vcn_firmware_version);
         object.set("gpu"sv, move(gpu_object));
     }
     if (vaapi.has_value())
@@ -252,6 +254,8 @@ ErrorOr<SystemFacts> SystemFacts::from_json(JsonObject const& object)
         gpu.h265 = TRY(video_decode_from_json(*TRY(read_object(gpu_object, "h265"sv))));
         gpu.vp9 = TRY(video_decode_from_json(*TRY(read_object(gpu_object, "vp9"sv))));
         gpu.av1 = TRY(video_decode_from_json(*TRY(read_object(gpu_object, "av1"sv))));
+        if (gpu_object.has("amd_vcn_firmware_version"sv))
+            gpu.amd_vcn_firmware_version = TRY(read_u32(gpu_object, "amd_vcn_firmware_version"sv));
         facts.gpu = move(gpu);
     }
     if (object.has("vaapi"sv))

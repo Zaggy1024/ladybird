@@ -79,6 +79,48 @@ static bool vaapi_is_on_an_amd_gpu_without_mesa_24_2(SystemFacts const& facts)
     return !mesa_version.has_value() || *mesa_version < PlatformFeatures::packed_version(24, 2, 0);
 }
 
+static constexpr u32 mesa_radv_driver_id = 3; // VK_DRIVER_ID_MESA_RADV
+
+// linux-firmware 20260810's VCN firmware reads high bits that Mesa before 26.2.1 sets in AV1 quantizer matrix levels
+// (https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16090). VCN 4 shipped 0x09118022 before and after too.
+static constexpr Array amd_vcn_firmware_versions_reading_quantizer_matrix_high_bits {
+    0x04121015u, // VCN 3
+    0x09118022u, // VCN 4
+    0x0911802du, // VCN 4.0.2, 4.0.5 and 4.0.6, shipped only between 2026-09-11 and 2026-09-14
+    0x0910d001u, // VCN 5.0
+};
+
+static bool mesa_sets_the_high_bits_of_av1_quantizer_matrix_levels(u32 mesa_version)
+{
+    return mesa_version < PlatformFeatures::packed_version(26, 2, 1);
+}
+
+static u32 mesa_version_from_vk_make_version(u32 version)
+{
+    return PlatformFeatures::packed_version(version >> 22, (version >> 12) & 0x3ff, version & 0xfff);
+}
+
+static bool amd_vcn_firmware_reads_quantizer_matrix_high_bits(SystemFacts const& facts)
+{
+    return facts.gpu.has_value() && facts.gpu->amd_vcn_firmware_version.has_value()
+        && amd_vcn_firmware_versions_reading_quantizer_matrix_high_bits.contains_slow(*facts.gpu->amd_vcn_firmware_version);
+}
+
+static bool radv_decodes_av1_quantizer_matrices_wrongly(SystemFacts const& facts)
+{
+    if (!amd_vcn_firmware_reads_quantizer_matrix_high_bits(facts) || facts.gpu->driver_id != mesa_radv_driver_id)
+        return false;
+    return mesa_sets_the_high_bits_of_av1_quantizer_matrix_levels(mesa_version_from_vk_make_version(facts.gpu->driver_version));
+}
+
+static bool radeonsi_vaapi_decodes_av1_quantizer_matrices_wrongly(SystemFacts const& facts)
+{
+    if (!amd_vcn_firmware_reads_quantizer_matrix_high_bits(facts) || !facts.vaapi.has_value())
+        return false;
+    auto mesa_version = facts.vaapi->mesa_version();
+    return mesa_version.has_value() && mesa_sets_the_high_bits_of_av1_quantizer_matrix_levels(*mesa_version);
+}
+
 static constexpr Array s_blocklist_rules {
     BlocklistRule {
         "vulkan-software-rasterizer"sv,
@@ -121,6 +163,18 @@ static constexpr Array s_blocklist_rules {
         Feature::VAAPIVideo,
         "AMD GPUs decode video incorrectly through VA-API drivers other than Mesa's from 24.2 (https://bugzilla.mozilla.org/show_bug.cgi?id=1837140)"sv,
         vaapi_is_on_an_amd_gpu_without_mesa_24_2,
+    },
+    BlocklistRule {
+        "radv-av1-quantizer-matrix-firmware"sv,
+        Feature::VulkanVideoBundledFFmpegAV1,
+        "RADV before Mesa 26.2.1 decodes AV1 with quantizer matrices wrongly on this VCN firmware (https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16090)"sv,
+        radv_decodes_av1_quantizer_matrices_wrongly,
+    },
+    BlocklistRule {
+        "vaapi-radeonsi-av1-quantizer-matrix-firmware"sv,
+        Feature::VAAPIVideoBundledFFmpegAV1,
+        "radeonsi before Mesa 26.2.1 decodes AV1 with quantizer matrices wrongly on this VCN firmware (https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16090)"sv,
+        radeonsi_vaapi_decodes_av1_quantizer_matrices_wrongly,
     },
 };
 

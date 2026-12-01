@@ -395,6 +395,58 @@ TEST_CASE(nvidia_av1_decoding_without_the_workaround_is_blocklisted)
     EXPECT(evaluate(facts).is_enabled(Feature::VulkanVideoBundledFFmpegAV1));
 }
 
+static constexpr u32 vk_make_version(u32 major, u32 minor, u32 patch)
+{
+    return major << 22 | minor << 12 | patch;
+}
+
+static SystemFacts amd_facts_with_mesa(u32 major, u32 minor, u32 patch, u32 vcn_firmware_version)
+{
+    auto facts = facts_with_a_separate_dpb();
+    facts.gpu->driver_version = vk_make_version(major, minor, patch);
+    facts.gpu->amd_vcn_firmware_version = vcn_firmware_version;
+    facts.vaapi->vendor = MUST(String::formatted("Mesa Gallium driver {}.{}.{}-0ubuntu0.24.04.1 for AMD Radeon RX 9060 XT (radeonsi, gfx1200, ACO, DRM 3.64, 6.17.0-14-generic)", major, minor, patch));
+    return facts;
+}
+
+TEST_CASE(amd_av1_on_firmware_reading_quantizer_matrix_high_bits_needs_fixed_mesa)
+{
+    auto decisions = evaluate(amd_facts_with_mesa(25, 2, 8, 0x0910d001));
+    EXPECT_EQ(decisions.status_of(Feature::VulkanVideoBundledFFmpegAV1).rule_id, "radv-av1-quantizer-matrix-firmware"sv);
+    EXPECT_EQ(decisions.status_of(Feature::VAAPIVideoBundledFFmpegAV1).rule_id, "vaapi-radeonsi-av1-quantizer-matrix-firmware"sv);
+    EXPECT(decisions.is_enabled(Feature::VulkanVideoBundledFFmpegVP9));
+    EXPECT(decisions.is_enabled(Feature::VAAPIVideoBundledFFmpegVP9));
+
+    for (auto firmware_version : { 0x04121015u, 0x09118022u, 0x0911802du }) {
+        decisions = evaluate(amd_facts_with_mesa(25, 2, 8, firmware_version));
+        EXPECT_EQ(decisions.status_of(Feature::VulkanVideoBundledFFmpegAV1).state, FeatureStatus::State::Blocklisted);
+        EXPECT_EQ(decisions.status_of(Feature::VAAPIVideoBundledFFmpegAV1).state, FeatureStatus::State::Blocklisted);
+    }
+
+    decisions = evaluate(amd_facts_with_mesa(26, 2, 0, 0x0910d001));
+    EXPECT_EQ(decisions.status_of(Feature::VulkanVideoBundledFFmpegAV1).state, FeatureStatus::State::Blocklisted);
+    EXPECT_EQ(decisions.status_of(Feature::VAAPIVideoBundledFFmpegAV1).state, FeatureStatus::State::Blocklisted);
+
+    for (auto fixed_mesa : { Array { 26u, 2u, 1u }, Array { 26u, 3u, 0u } }) {
+        decisions = evaluate(amd_facts_with_mesa(fixed_mesa[0], fixed_mesa[1], fixed_mesa[2], 0x0910d001));
+        EXPECT(decisions.is_enabled(Feature::VulkanVideoBundledFFmpegAV1));
+        EXPECT(decisions.is_enabled(Feature::VAAPIVideoBundledFFmpegAV1));
+    }
+}
+
+TEST_CASE(amd_av1_on_firmware_ignoring_quantizer_matrix_high_bits_works_with_old_mesa)
+{
+    for (auto firmware_version : { 0x0910c00fu, 0x0910c01au, 0x0910d021u, 0x09118010u, 0x09118037u, 0x0412100eu, 0x0311e004u }) {
+        auto decisions = evaluate(amd_facts_with_mesa(25, 2, 8, firmware_version));
+        EXPECT(decisions.is_enabled(Feature::VulkanVideoBundledFFmpegAV1));
+        EXPECT(decisions.is_enabled(Feature::VAAPIVideoBundledFFmpegAV1));
+    }
+
+    auto facts = amd_facts_with_mesa(25, 2, 8, 0);
+    facts.gpu->amd_vcn_firmware_version.clear();
+    EXPECT(evaluate(facts).is_enabled(Feature::VulkanVideoBundledFFmpegAV1));
+}
+
 TEST_CASE(a_codec_the_gpu_does_not_decode_is_unsupported)
 {
     auto facts = facts_with_a_coinciding_dpb();
@@ -502,6 +554,7 @@ TEST_CASE(system_facts_round_trip_through_json)
 {
     auto facts = facts_with_a_separate_dpb();
     facts.gpu->cannot_decode_video_because = "Nothing, this is a test"_string;
+    facts.gpu->amd_vcn_firmware_version = 0x0910d001;
     EXPECT(MUST(SystemFacts::from_json(facts.to_json().serialized())) == facts);
 
     facts.gpu.clear();

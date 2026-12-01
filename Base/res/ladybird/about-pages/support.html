@@ -483,6 +483,9 @@
                         ["Identity", gpu.device_identity],
                         ["YCbCr sampling", yesNo(gpu.supports_ycbcr_sampling)],
                         ["Video maintenance 2", yesNo(gpu.supports_video_maintenance2)],
+                        ...(gpu.amd_vcn_firmware_version !== undefined
+                            ? [["VCN firmware", hex(gpu.amd_vcn_firmware_version, 8)]]
+                            : []),
                         ...describeGpuVideoDecoding(gpu),
                     ]);
                 } else if (!report.probe_failure) {

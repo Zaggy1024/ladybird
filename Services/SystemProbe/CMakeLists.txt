@@ -8,7 +8,7 @@ if (HAS_VULKAN)
 endif()
 
 if (USE_VULKAN_DMABUF_IMAGES)
-    list(APPEND SOURCES FFmpegDescription.cpp VulkanVideoDescription.cpp)
+    list(APPEND SOURCES AMDGPUDescription.cpp FFmpegDescription.cpp VulkanVideoDescription.cpp)
 endif()
 
 if (USE_VAAPI)

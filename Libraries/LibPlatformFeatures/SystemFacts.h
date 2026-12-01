@@ -49,6 +49,8 @@ struct GpuFacts {
     VideoDecodeFacts h265;
     VideoDecodeFacts vp9;
     VideoDecodeFacts av1;
+    // The version of the VCN video firmware that amdgpu loaded for this GPU, as its sysfs reports it.
+    Optional<u32> amd_vcn_firmware_version;
 
     bool operator==(GpuFacts const&) const = default;
 };
