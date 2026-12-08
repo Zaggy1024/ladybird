@@ -31,6 +31,7 @@ pub struct FakeDeviceStream {
     // Requests stay unanswered until the output is lost, as those of a stream whose server goes away.
     pub holds_requests: AtomicBool,
     held_completions: Mutex<Vec<PlaybackStreamRequestCompletion>>,
+    answers_requests_as_lost: AtomicBool,
     resume_count: AtomicUsize,
     drain_count: AtomicUsize,
     discard_count: AtomicUsize,
@@ -51,6 +52,7 @@ impl FakeDeviceStream {
             fails_to_resume: AtomicBool::new(false),
             holds_requests: AtomicBool::new(false),
             held_completions: Mutex::new(Vec::new()),
+            answers_requests_as_lost: AtomicBool::new(false),
             resume_count: AtomicUsize::new(0),
             drain_count: AtomicUsize::new(0),
             discard_count: AtomicUsize::new(0),
@@ -88,6 +90,16 @@ impl FakeDeviceStream {
         }
     }
 
+    // The device goes away while the data callback runs: the stream's requests succeed without effect from now on,
+    // those it held among them, and its owner only hears of the loss from lose_output().
+    pub fn answer_requests_as_lost(&self) {
+        self.answers_requests_as_lost.store(true, Ordering::SeqCst);
+        let held_completions = std::mem::take(&mut *self.held_completions.lock().unwrap());
+        for completion in held_completions {
+            self.event_loop.deferred_invoke(move || completion(Ok(())));
+        }
+    }
+
     // One device callback worth of output.
     pub fn render(&self, frame_count: usize) -> Vec<f32> {
         let mut buffer = vec![0.0; frame_count * Self::CHANNEL_COUNT];
@@ -114,6 +126,10 @@ impl FakeDeviceStream {
     }
 
     fn complete(&self, completion: PlaybackStreamRequestCompletion, result: ErrorOr<()>) {
+        if self.answers_requests_as_lost.load(Ordering::SeqCst) {
+            self.event_loop.deferred_invoke(move || completion(Ok(())));
+            return;
+        }
         if self.holds_requests.load(Ordering::SeqCst) {
             self.held_completions.lock().unwrap().push(completion);
             return;

@@ -15,6 +15,7 @@ use ak::time::{Duration, MonotonicTime};
 use libcore_rust::event_loop_handle::EventLoopHandle;
 use std::mem::ManuallyDrop;
 use std::sync::{Arc, Mutex, Weak};
+use std::thread::ThreadId;
 
 fn frames_for_latency(latency_ms: u32, sample_rate: u32) -> usize {
     (latency_ms as usize)
@@ -39,6 +40,34 @@ struct LockedState {
     // Counts notify_data_available() calls, so a notification that lands while the callback is running is not lost
     // when the callback then comes back empty.
     data_notification_count: u64,
+    // Set and cleared by the pump thread around the data callback, under the lock that the stream is marked lost
+    // under, so a loss either finds the callback running or keeps it from starting.
+    callback_is_running: bool,
+}
+
+// What only the control thread may destroy. Dropped on another thread, as when the control loop is gone, it leaks.
+struct DestroyedOnControlThread<T> {
+    value: ManuallyDrop<T>,
+    control_thread: ThreadId,
+}
+
+impl<T> DestroyedOnControlThread<T> {
+    fn new(value: T, control_loop: &EventLoopHandle) -> Self {
+        Self {
+            value: ManuallyDrop::new(value),
+            control_thread: control_loop.thread(),
+        }
+    }
+}
+
+impl<T> Drop for DestroyedOnControlThread<T> {
+    fn drop(&mut self) {
+        if std::thread::current().id() != self.control_thread {
+            return;
+        }
+        // SAFETY: The value is dropped once, here.
+        unsafe { ManuallyDrop::drop(&mut self.value) };
+    }
 }
 
 // A PlaybackStream whose output device lives in the AudioServer: frames through a shared ring, control over IPC.
@@ -51,7 +80,8 @@ pub struct RemotePlaybackStream {
     stream_id: u64,
     sample_specification: SampleSpecification,
     fill_target_frames: usize,
-    callback: Mutex<AudioDataRequestCallback>,
+    // None once the output is lost and the callback has returned for the last time.
+    callback: Mutex<Option<AudioDataRequestCallback>>,
     on_output_lost: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 
     mutex: Mutex<LockedState>,
@@ -76,13 +106,14 @@ impl RemotePlaybackStream {
             stream_id,
             sample_specification: specification,
             fill_target_frames: frames_for_latency(ring_latency_ms, specification.sample_rate()),
-            callback: Mutex::new(callback),
+            callback: Mutex::new(Some(callback)),
             on_output_lost: Mutex::new(None),
             mutex: Mutex::new(LockedState {
                 ring: None,
                 state: State::Suspended,
                 waiting_for_data: false,
                 data_notification_count: 0,
+                callback_is_running: false,
             }),
         });
         stream.connection.register_stream(stream_id, Arc::downgrade(&stream));
@@ -141,7 +172,7 @@ impl RemotePlaybackStream {
         let now = MonotonicTime::now();
         let buffer_starts_playing_at;
         {
-            let locker = self.mutex.lock().unwrap();
+            let mut locker = self.mutex.lock().unwrap();
             if locker.state != State::Playing || locker.waiting_for_data {
                 return;
             }
@@ -158,15 +189,28 @@ impl RemotePlaybackStream {
                 .wrapping_sub(ring.estimate_frames_played(now.nanoseconds()));
             buffer_starts_playing_at =
                 now + Duration::from_time_units(unplayed_frames as i64, 1, self.sample_specification.sample_rate());
+            locker.callback_is_running = true;
         }
 
         // The callback runs unlocked so control calls never wait on it. The ring's producer side is only touched here,
         // and the ring itself lives as long as this stream does.
         scratch.resize(room_frames.wrapping_mul(channel_count), 0.0);
-        let written = (self.callback.lock().unwrap())(scratch, buffer_starts_playing_at);
+        let written = {
+            let mut callback = self.callback.lock().unwrap();
+            let callback = callback.as_mut().expect("a playing stream has its data callback");
+            callback(scratch, buffer_starts_playing_at)
+        };
         assert!(written <= scratch.len());
+        let mut locker = self.mutex.lock().unwrap();
+        locker.callback_is_running = false;
+        if locker.state == State::Lost {
+            drop(locker);
+            // The loss waited for the callback to return, and is finished on the control thread.
+            let this = self.strong_self();
+            self.control_loop.deferred_invoke(move || this.finish_loss());
+            return;
+        }
         if written == 0 {
-            let mut locker = self.mutex.lock().unwrap();
             // Data that was announced while the callback ran gets asked for on the next round instead of waiting on a
             // notification that already came.
             if locker.state == State::Playing && locker.data_notification_count == notifications_before_request {
@@ -174,7 +218,6 @@ impl RemotePlaybackStream {
             }
             return;
         }
-        let locker = self.mutex.lock().unwrap();
         // A discard that landed while the callback ran means these frames were never wanted.
         if locker.state != State::Playing {
             return;
@@ -191,7 +234,8 @@ impl RemotePlaybackStream {
         }
     }
 
-    // Control thread. The connection died or the server lost the stream's device: tell the owner.
+    // Control thread. The connection died or the server lost the stream's device. The owner is told now, or once
+    // the data callback that is running has returned.
     pub(crate) fn connection_lost(&self) {
         {
             let mut locker = self.mutex.lock().unwrap();
@@ -202,7 +246,17 @@ impl RemotePlaybackStream {
             if let Some(ring) = &locker.ring {
                 ring.publish_consumption(MonotonicTime::now().nanoseconds(), false);
             }
+            if locker.callback_is_running {
+                return;
+            }
         }
+        self.finish_loss();
+    }
+
+    // Control thread, once the stream is lost and its data callback is not running.
+    fn finish_loss(&self) {
+        let callback = self.callback.lock().unwrap().take();
+        drop(callback);
         let on_output_lost = self.on_output_lost.lock().unwrap().take();
         if let Some(on_output_lost) = on_output_lost {
             on_output_lost();
@@ -221,10 +275,19 @@ impl Drop for RemotePlaybackStream {
             )
         };
         let stream_id = self.stream_id;
+        // The callbacks are the owner's, whose captures are not for the pump thread to destroy.
+        let callbacks = DestroyedOnControlThread::new(
+            (
+                self.callback.get_mut().unwrap().take(),
+                self.on_output_lost.get_mut().unwrap().take(),
+            ),
+            &self.control_loop,
+        );
         // The last reference may go on the pump thread. The connection is reference counted on its own thread only, so
         // the reference moves into the deferred call and is released there, along with the goodbye. The session goes
         // after it, so the server hears of the stream's end first.
         run_on_control_loop(&self.control_loop, move || {
+            drop(callbacks);
             connection.stream_destroyed(stream_id);
             drop(session);
             drop(connection);
