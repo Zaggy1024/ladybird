@@ -16,6 +16,7 @@ mod rust_demangle;
 mod rust_panic;
 
 pub mod audio;
+pub mod audio_discard_intervals;
 pub mod codecs;
 pub mod containers;
 #[cfg(all(test, cpp_media_libraries))]
@@ -30,8 +31,10 @@ pub mod incrementally_populated_stream;
 pub mod insertion_ordered_map;
 pub mod ipc_types;
 pub mod media_stream;
+pub mod processors;
 pub mod producers;
 pub mod readonly_bytes_cursor;
 pub mod remote_video_decoder;
+pub mod sinks;
 #[cfg(test)]
 pub mod tests;
