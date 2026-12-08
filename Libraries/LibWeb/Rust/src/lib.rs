@@ -60,6 +60,7 @@ pub fn css_property_names() -> impl Iterator<Item = &'static str> {
 }
 pub use css::serialize::TextSink;
 pub use css::typed_om;
+pub use html::media::media_element_playback_manager;
 pub use painting::svg_filter::build_canvas_filter;
 pub use svg::{
     TRANSFORM_MATRIX, TRANSFORM_ROTATE, TRANSFORM_SCALE, TRANSFORM_SKEW_X, TRANSFORM_SKEW_Y, TRANSFORM_TRANSLATE,
