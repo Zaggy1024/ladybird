@@ -36,8 +36,6 @@
 #include <LibHTTP/Cache/MemoryCache.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/Method.h>
-#include <LibMedia/ContainerID.h>
-#include <LibMedia/DemuxerRegistry.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
@@ -66,6 +64,7 @@
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/Loader/ResourceLoader.h>
+#include <LibWeb/MediaClient/RustFFI.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/ResourceTiming/PerformanceResourceTiming.h>
@@ -425,10 +424,8 @@ static bool is_supported_by_the_user_agent(MimeSniff::MimeType const& mime_type)
         return true;
     if (mime_type.is_image())
         return HTML::is_supported_image_type(Utf16String::from_utf8(mime_type.essence()));
-    if (mime_type.is_audio_or_video()) {
-        auto container = Media::container_mime_type_from_mime_type(mime_type.type(), mime_type.subtype());
-        return container.has_value() && Media::is_supported_file_container(*container);
-    }
+    if (mime_type.is_audio_or_video())
+        return MediaClient::RustFFI::media_client_is_supported_file_container(mime_type.type().bytes(), mime_type.subtype().bytes());
     return false;
 }
 
