@@ -89,10 +89,10 @@ IN_ONE_LIBRARY = {
         "library links, and which WebContent's processes reach the media server through",
     ),
     "mediaserver_service": (
-        {"libmedia_test_demuxer"},
+        {"fuzz_matroska_reader", "libmedia_test_demuxer"},
         "the crate of the MediaServer process alone, whose archive only that program links; a crate that comes to "
         "depend on it, such as a tool, links a copy of its own into a program of its own, as libmedia_test_demuxer "
-        "does into TestLibMedia",
+        "does into TestLibMedia and fuzz_matroska_reader into FuzzMatroskaReader",
     ),
     "libwasm_engine": (
         {"libwasm_jit", "libweb_bindings_rust", "test_wasm", "wasm_utility"},
