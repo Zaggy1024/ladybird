@@ -866,9 +866,9 @@ impl RasterHost {
             return Some(None);
         };
         #[cfg(unix)]
-        let descriptor = std::os::fd::IntoRawFd::into_raw_fd(file.0);
+        let descriptor = std::os::fd::IntoRawFd::into_raw_fd(file);
         #[cfg(windows)]
-        let descriptor = std::os::windows::io::IntoRawHandle::into_raw_handle(std::fs::File::from(file.0));
+        let descriptor = std::os::windows::io::IntoRawHandle::into_raw_handle(file);
         let mut data = std::ptr::null_mut();
         let mut mapped_size = 0;
         // SAFETY: The host outlives this, and takes the descriptor over.
