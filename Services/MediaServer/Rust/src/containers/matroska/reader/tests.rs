@@ -22,6 +22,7 @@ use libmedia_rust::decoder_error::DecoderErrorCategory;
 use libmedia_rust::demuxer_scan_state::DemuxerScanState;
 use libmedia_rust::limits::{MAX_CODEC_CONFIGURATION_SIZE, MAX_METADATA_STRING_SIZE};
 use libmedia_rust::track_type::TrackType as MediaTrackType;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 fn with_streamer_from_bytes<T>(bytes: &[u8], read: impl FnOnce(&mut Streamer<'_>) -> T) -> T {
@@ -495,7 +496,7 @@ fn first_track_number_of_type(reader: &Reader, r#type: TrackType) -> u64 {
     reader
         .for_each_track_of_type(r#type, &mut |track_entry| {
             track_number = track_entry.track_number();
-            Ok(IterationDecision::Break)
+            Ok(ControlFlow::Break(()))
         })
         .unwrap();
     track_number

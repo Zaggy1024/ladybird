@@ -8,7 +8,7 @@ use super::{ManuallyPumpedEventLoop, read_test_file, spin_until};
 use crate::containers::matroska::document::{
     TrackEntry, TrackType as TrackEntryType, codec_id_from_matroska_track_entry,
 };
-use crate::containers::matroska::reader::{IterationDecision, Reader as MatroskaReader};
+use crate::containers::matroska::reader::Reader as MatroskaReader;
 use crate::demuxer::Demuxer;
 use crate::incrementally_populated_stream::IncrementallyPopulatedStream;
 use crate::media_stream::{
@@ -23,6 +23,7 @@ use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderEr
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::time_ranges::TimeRanges;
 use libmedia_rust::video_decoder::{DecodeIntent, VideoDecoder};
+use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Weak};
 
@@ -208,7 +209,7 @@ pub fn decode_video(
     matroska_reader
         .for_each_track_of_type(TrackEntryType::Video, &mut |track_entry| {
             video_track_entry = Some(track_entry.clone());
-            Ok(IterationDecision::Break)
+            Ok(ControlFlow::Break(()))
         })
         .unwrap();
     assert!(video_track_entry.is_some());

@@ -10,7 +10,7 @@ use crate::containers::matroska::document::{
     track_from_track_entry,
 };
 use crate::containers::matroska::element_ids::*;
-use crate::containers::matroska::reader::{ElementIterationDecision, IterationDecision, Reader};
+use crate::containers::matroska::reader::{ElementIterationDecision, Reader};
 use crate::containers::matroska::streamer::Streamer;
 use crate::containers::matroska::track_block_context::{TrackBlockContext, TrackBlockContexts};
 use crate::insertion_ordered_map::InsertionOrderedMap;
@@ -25,6 +25,7 @@ use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::media_source_extensions::byte_stream_formats::webm_byte_stream_supports_codec;
 use libmedia_rust::track::Track;
 use std::collections::HashSet;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 type TrackEntries = InsertionOrderedMap<u64, Arc<TrackEntry>>;
@@ -271,7 +272,7 @@ fn try_read_block(
     streamer: &mut Streamer<'_>,
     state: &mut BlockReadingState<'_>,
     block_position: usize,
-) -> DecoderErrorOr<IterationDecision> {
+) -> DecoderErrorOr<ControlFlow<()>> {
     let element_id = streamer.read_element_id()?;
 
     if element_id == SIMPLE_BLOCK_ID || element_id == BLOCK_GROUP_ID {
@@ -313,7 +314,7 @@ fn try_read_block(
         let data_size = block.data_size();
         // AD-HOC: Skip blocks that contain no data, as they are invalid for any codec we support.
         if data_size == 0 {
-            return Ok(IterationDecision::Continue);
+            return Ok(ControlFlow::Continue(()));
         }
         let current_position = streamer.position();
         seek_cursor_to(streamer.cursor(), data_position)?;
@@ -365,7 +366,7 @@ fn try_read_block(
             track_number: block.track_number(),
             coded_frame,
         });
-        return Ok(IterationDecision::Continue);
+        return Ok(ControlFlow::Continue(()));
     }
 
     // - The Cluster header MAY contain an "unknown" size value. If it does then the end of the cluster is
@@ -375,11 +376,11 @@ fn try_read_block(
         && matches!(element_id, EBML_MASTER_ELEMENT_ID | CLUSTER_ELEMENT_ID)
     {
         seek_cursor_to(streamer.cursor(), block_position)?;
-        return Ok(IterationDecision::Break);
+        return Ok(ControlFlow::Break(()));
     }
 
     streamer.read_unknown_element()?;
-    Ok(IterationDecision::Continue)
+    Ok(ControlFlow::Continue(()))
 }
 
 impl ByteStreamParser for WebMByteStreamParser {
@@ -530,7 +531,7 @@ impl ByteStreamParser for WebMByteStreamParser {
                 }
             };
 
-            if read_block_decision == IterationDecision::Break {
+            if read_block_decision == ControlFlow::Break(()) {
                 break;
             }
 
