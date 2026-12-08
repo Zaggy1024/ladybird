@@ -52,6 +52,7 @@ members = [
     "Tests/LibJS/Rust",
     "Tests/LibWasm/Rust",
     "Tests/LibIPC/RustEchoServer",
+    "Tests/LibMedia/RustDemuxer",
     "Utilities/wasm",
 ]
 exclude = [
