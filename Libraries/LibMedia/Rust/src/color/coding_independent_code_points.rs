@@ -194,7 +194,7 @@ pub const fn video_full_range_flag_valid(video_full_range_flag: VideoFullRangeFl
 }
 
 // https://en.wikipedia.org/wiki/Coding-independent_code_points
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CodingIndependentCodePoints {
     color_primaries: ColorPrimaries,
     transfer_characteristics: TransferCharacteristics,

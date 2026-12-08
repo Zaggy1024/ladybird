@@ -24,7 +24,7 @@ pub enum ChromaSubsampling {
     NotSubsampled444 = 3,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ColorParameters {
     pub subsampling: Subsampling,
     pub cicp: CodingIndependentCodePoints,
@@ -44,7 +44,7 @@ impl Default for ColorParameters {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Parameters {
     pub profile: u8,
     // The bitstream has no level, so only a configuration record or a codecs parameter gives one.
