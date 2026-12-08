@@ -126,18 +126,12 @@ impl<Pending: Send + 'static, Completed: Send + 'static> DecodeCompletionQueue<P
     }
 
     pub fn enqueue(&self, pending: Pending) {
-        self.enqueue_entry(Entry {
-            pending: Some(pending),
-            generation: 0,
-        });
+        self.enqueue_entry(Some(pending));
     }
 
     // Marks the end of the stream, after the decodes enqueued before it.
     pub fn enqueue_end_of_stream(&self) {
-        self.enqueue_entry(Entry {
-            pending: None,
-            generation: 0,
-        });
+        self.enqueue_entry(None);
     }
 
     // Waits for a decode still being completed only when told to, since only then would nothing else wake the caller.
@@ -203,10 +197,10 @@ impl<Pending: Send + 'static, Completed: Send + 'static> DecodeCompletionQueue<P
         discarded
     }
 
-    fn enqueue_entry(&self, mut entry: Entry<Pending>) {
+    fn enqueue_entry(&self, pending: Option<Pending>) {
         let mut state = self.shared.mutex.lock().unwrap();
-        entry.generation = state.generation;
-        state.in_progress.push_back(entry);
+        let generation = state.generation;
+        state.in_progress.push_back(Entry { pending, generation });
         self.shared.condition.notify_all();
     }
 }

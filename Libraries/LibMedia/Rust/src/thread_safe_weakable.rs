@@ -34,14 +34,9 @@ impl<T> Default for ThreadSafeWeakRef<T> {
 impl<T> ThreadSafeWeakRef<T> {
     // Runs the callback under the link's mutex: revocation blocks until in-flight callbacks return,
     // so the callback must not block or acquire locks held around revocation.
-    pub fn with_target(&self, callback: impl FnOnce(&T)) {
-        let Some(link) = &self.link else {
-            return;
-        };
-        let target = lock_weak_link(link);
-        if let Some(target) = target.as_ref() {
-            callback(target);
-        }
+    pub fn with_target<R>(&self, callback: impl FnOnce(&T) -> R) -> Option<R> {
+        let target = lock_weak_link(self.link.as_ref()?);
+        target.as_deref().map(callback)
     }
 }
 

@@ -5,9 +5,8 @@
  */
 
 use super::reader::{
-    MAXIMUM_PAGE_SIZE, PacketAssembler, Page, PageHeader, PageHeaderReadResult, PageIterator, PageReadFailure,
-    SharedCursor, StreamIdentification, build_codec_initialization_data, identify_stream, is_header_packet,
-    is_theora_keyframe,
+    MAXIMUM_PAGE_SIZE, PacketAssembler, Page, PageHeader, PageIterator, PageReadFailure, SharedCursor,
+    StreamIdentification, build_codec_initialization_data, identify_stream, is_header_packet, is_theora_keyframe,
 };
 use crate::codecs::audio_packet_duration_parser::AudioPacketDurationParser;
 use crate::containers::cached_byte_ranges::{self, CachedByteRange, CachedByteRanges, CachedRange, CachedRangeChange};
@@ -710,7 +709,7 @@ impl BufferedScanPayload {
                 return;
             };
             let header = match result {
-                PageHeaderReadResult::PageReadFailure(failure) => {
+                Err(failure) => {
                     if failure == PageReadFailure::Incomplete {
                         return;
                     }
@@ -718,7 +717,7 @@ impl BufferedScanPayload {
                     range.needs_resync = true;
                     continue;
                 }
-                PageHeaderReadResult::PageHeader(header) => header,
+                Ok(header) => header,
             };
             if header.end_position() > range.byte_range.byte_end {
                 return;
@@ -741,13 +740,13 @@ impl BufferedScanPayload {
                 return;
             };
             let header = match result {
-                PageHeaderReadResult::PageReadFailure(failure) => {
+                Err(failure) => {
                     if failure == PageReadFailure::Incomplete {
                         return;
                     }
                     break;
                 }
-                PageHeaderReadResult::PageHeader(header) => header,
+                Ok(header) => header,
             };
             if header.begins_stream()
                 && header.position != stream.beginning_page_position
@@ -1238,7 +1237,7 @@ fn read_timed_page_at_or_after(
     }
     while probe.position() < bound {
         let result = probe.read_next_page_header()?;
-        let PageHeaderReadResult::PageHeader(header) = result else {
+        let Ok(header) = result else {
             break;
         };
         if header.serial_number == serial_number && header.has_granule_position() {
@@ -1374,7 +1373,7 @@ fn find_landing_page(
         }
         let result = walker.read_next_page_header()?;
         let header = match result {
-            PageHeaderReadResult::PageReadFailure(failure) => {
+            Err(failure) => {
                 if failure == PageReadFailure::Incomplete {
                     break;
                 }
@@ -1384,7 +1383,7 @@ fn find_landing_page(
                 }
                 continue;
             }
-            PageHeaderReadResult::PageHeader(header) => header,
+            Ok(header) => header,
         };
         if header.begins_stream() {
             if passed_stream_starts {
