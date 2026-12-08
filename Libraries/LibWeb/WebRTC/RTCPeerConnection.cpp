@@ -13,13 +13,13 @@
 #include <LibGC/Heap.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Realm.h>
-#include <LibMedia/FFmpeg/FFmpegAudioConverter.h>
-#include <LibMedia/FFmpeg/FFmpegAudioDecoder.h>
-#include <LibMedia/FFmpeg/FFmpegAudioEncoder.h>
-#include <LibMedia/I420Picture.h>
 #include <LibMediaCodecs/AudioBlock.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibMediaCodecs/CodedFrame.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegAudioConverter.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegAudioDecoder.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegAudioEncoder.h>
+#include <LibMediaCodecs/I420Picture.h>
 #include <LibWeb/Bindings/RTCIceCandidate.h>
 #include <LibWeb/Bindings/RTCPeerConnection.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
