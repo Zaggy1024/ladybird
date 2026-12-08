@@ -20,7 +20,7 @@ const ENDPOINTS: [(&str, &str); 6] = [
 ];
 
 // The libraries with the C++ that the service calls into, by what follows "liblagom-" in their names.
-const CPP_LIBRARIES: [&str; 3] = ["media", "mediacodecs", "core"];
+const CPP_LIBRARIES: [&str; 2] = ["mediacodecs", "core"];
 
 // The library of Tests/LibMedia with the C++ decoder server that the tests of the remote decoder decode through.
 const CPP_TEST_SUPPORT_LIBRARY: &str = "mediatestsupport";
