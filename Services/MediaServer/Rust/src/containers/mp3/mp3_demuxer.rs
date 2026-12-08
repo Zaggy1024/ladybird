@@ -111,7 +111,7 @@ fn create_track(reader: &Reader) -> Track {
 }
 
 struct BufferedScanPayload {
-    timeline: Box<FrameScanTimeline>,
+    timeline: FrameScanTimeline,
     scan_cursor: Mutex<Box<dyn MediaStreamCursor>>,
 }
 
@@ -173,13 +173,13 @@ impl MP3Demuxer {
             self.stream.clone(),
             initial_state,
             BufferedScanPayload {
-                timeline: Box::new(FrameScanTimeline::new(
+                timeline: FrameScanTimeline::new(
                     Box::new(FrameScanSource),
                     self.reader.first_audio_frame_position(),
                     self.reader.duration(),
                     duration_source,
                     self.reader.declared_audio_byte_count(),
-                )),
+                ),
                 scan_cursor: Mutex::new(scan_cursor),
             },
             Box::new(|availability, payload| {

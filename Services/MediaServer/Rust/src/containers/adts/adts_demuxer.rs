@@ -132,7 +132,7 @@ fn create_track(reader: &Reader, codec_configuration: &[u8]) -> DecoderErrorOr<T
 }
 
 struct BufferedScanPayload {
-    timeline: Box<FrameScanTimeline>,
+    timeline: FrameScanTimeline,
     scan_cursor: Mutex<Box<dyn MediaStreamCursor>>,
 }
 
@@ -207,13 +207,13 @@ impl ADTSDemuxer {
             self.stream.clone(),
             initial_state,
             BufferedScanPayload {
-                timeline: Box::new(FrameScanTimeline::new(
+                timeline: FrameScanTimeline::new(
                     Box::new(FrameScanSource),
                     self.reader.first_frame_position(),
                     self.reader.duration(),
                     DurationSource::Estimated,
                     None,
-                )),
+                ),
                 scan_cursor: Mutex::new(scan_cursor),
             },
             Box::new(|availability, payload| {
