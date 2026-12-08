@@ -79,13 +79,6 @@ pub enum Resynchronize {
 
 pub type SharedCursor<'a> = &'a mut (dyn MediaStreamCursor + 'static);
 
-fn copy_bytes(bytes: &[u8]) -> DecoderErrorOr<Box<[u8]>> {
-    let mut copy = Vec::new();
-    decoder_try_alloc!(copy.try_reserve_exact(bytes.len()));
-    copy.extend_from_slice(bytes);
-    Ok(copy.into_boxed_slice())
-}
-
 // Frames carry no size, so a frame ends where the next one begins, which the CRC every frame ends with confirms.
 pub struct FrameIterator<Cursor = Box<dyn MediaStreamCursor>> {
     cursor: Cursor,
@@ -289,9 +282,10 @@ impl<Cursor: BorrowMut<dyn MediaStreamCursor>> FrameIterator<Cursor> {
                 if !frame_is_intact && !self.frame_follows(header, &candidate)? {
                     continue;
                 }
+                frame_bytes.truncate(i);
                 return Ok(Some(Frame {
                     header: *header,
-                    data: copy_bytes(&frame_bytes[..i])?,
+                    data: frame_bytes.into_boxed_slice(),
                 }));
             }
             scan_offset = frame_bytes.len().wrapping_sub(1);
@@ -306,7 +300,7 @@ impl<Cursor: BorrowMut<dyn MediaStreamCursor>> FrameIterator<Cursor> {
         }
         Ok(Some(Frame {
             header: *header,
-            data: copy_bytes(&frame_bytes)?,
+            data: frame_bytes.into_boxed_slice(),
         }))
     }
 
