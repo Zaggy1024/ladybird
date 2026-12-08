@@ -119,10 +119,15 @@ impl<Pending: Send + 'static, Completed: Send + 'static> DecodeCompletionQueue<P
     }
 
     pub fn wait_until_decodes_in_progress_are_fewer_than(&self, count: usize) {
-        let mut state = self.shared.mutex.lock().unwrap();
-        while state.decodes_in_progress_while_locked() >= count && !state.should_stop {
-            state = self.shared.condition.wait(state).unwrap();
-        }
+        let state = self.shared.mutex.lock().unwrap();
+        drop(
+            self.shared
+                .condition
+                .wait_while(state, |state| {
+                    state.decodes_in_progress_while_locked() >= count && !state.should_stop
+                })
+                .unwrap(),
+        );
     }
 
     pub fn enqueue(&self, pending: Pending) {
@@ -216,10 +221,11 @@ impl<Pending, Completed> Shared<Pending, Completed> {
         loop {
             let mut entry;
             {
-                let mut state = self.mutex.lock().unwrap();
-                while state.in_progress.is_empty() && !state.should_stop {
-                    state = self.condition.wait(state).unwrap();
-                }
+                let state = self.mutex.lock().unwrap();
+                let mut state = self
+                    .condition
+                    .wait_while(state, |state| state.in_progress.is_empty() && !state.should_stop)
+                    .unwrap();
                 if state.should_stop {
                     return;
                 }
