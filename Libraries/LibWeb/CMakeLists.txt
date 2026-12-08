@@ -586,6 +586,7 @@ set(SOURCES
     WebAudio/AudioWorkletNode.cpp
     WebAudio/AudioWorkletProcessor.cpp
     WebAudio/AudioContext.cpp
+    WebAudio/AudioServerConnection.cpp
     WebAudio/BaseAudioContext.cpp
     WebAudio/MediaStreamAudioDestinationNode.cpp
     WebAudio/MediaStreamAudioSourceNode.cpp
