@@ -1,0 +1,31 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
+#[cfg(feature = "allocator")]
+extern crate ladybird_allocator;
+
+#[path = "../../../../Libraries/RustDemangle.rs"]
+mod rust_demangle;
+
+#[path = "../../../../Libraries/RustPanic.rs"]
+mod rust_panic;
+
+pub mod codecs;
+pub mod containers;
+#[cfg(all(test, cpp_media_libraries))]
+mod core_event_loop_tests;
+pub mod demuxer;
+pub mod demuxer_registry;
+pub mod demuxer_scan_thread;
+pub mod incrementally_populated_stream;
+pub mod insertion_ordered_map;
+pub mod ipc_types;
+pub mod media_stream;
+pub mod readonly_bytes_cursor;
+#[cfg(test)]
+pub mod tests;
