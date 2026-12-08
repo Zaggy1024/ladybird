@@ -49,7 +49,7 @@ impl Duration {
         }
     }
 
-    pub(crate) const fn nanoseconds_within_second(self) -> u32 {
+    pub const fn nanoseconds_within_second(self) -> u32 {
         self.nanoseconds.rem_euclid(NANOSECONDS_PER_SECOND) as u32
     }
 

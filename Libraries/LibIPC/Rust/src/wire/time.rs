@@ -9,10 +9,8 @@ use ak::time::{Duration, MonotonicTime, UnixDateTime};
 
 impl Encode for Duration {
     fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        let seconds = self.to_floored_seconds();
-        let nanoseconds = (*self - Duration::from_seconds(seconds)).to_nanoseconds();
-        encoder.encode(&seconds)?;
-        encoder.encode(&(nanoseconds as u32))
+        encoder.encode(&self.to_floored_seconds())?;
+        encoder.encode(&self.nanoseconds_within_second())
     }
 }
 

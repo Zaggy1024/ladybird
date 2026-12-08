@@ -525,9 +525,7 @@ pub struct FfiDuration {
 }
 
 fn floored_seconds_and_nanoseconds(duration: Duration) -> (i64, u32) {
-    let seconds = duration.to_floored_seconds();
-    let nanoseconds = (duration - Duration::from_seconds(seconds)).to_nanoseconds();
-    (seconds, nanoseconds as u32)
+    (duration.to_floored_seconds(), duration.nanoseconds_within_second())
 }
 
 fn duration_from_floored_seconds_and_nanoseconds(seconds: i64, nanoseconds: u32) -> Duration {

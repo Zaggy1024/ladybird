@@ -102,13 +102,8 @@ impl EventLoop for CoreEventLoop {
     }
 
     fn post_after(&self, delay: Duration, task: EventLoopTask) {
-        const NANOSECONDS_PER_MILLISECOND: i64 = 1_000_000;
         // The loop's timers count whole milliseconds, and the task must not run before the delay has passed.
-        let delay_in_milliseconds = delay
-            .to_nanoseconds()
-            .max(0)
-            .saturating_add(NANOSECONDS_PER_MILLISECOND - 1)
-            / NANOSECONDS_PER_MILLISECOND;
+        let delay_in_milliseconds = delay.to_ceiled_milliseconds().max(0);
         // SAFETY: The reference is alive, and C++ takes ownership of the task.
         unsafe {
             ladybird_core_event_loop_post_after(self.reference.as_ptr(), delay_in_milliseconds, task_to_ffi(task));
