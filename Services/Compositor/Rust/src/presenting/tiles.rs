@@ -16,12 +16,12 @@ use crate::host::ContextTimer;
 use crate::raster_host::{RasterHost, SurfaceBlend, SurfaceSampling};
 use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::surfaces::presentable_surface::PresentableSurface;
+use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::layers::{LayerIdentity, SpaceToFrame};
 use libcompositing_rust::display_list::tile_keys::{ContentHash, TileCoverage};
 use libcompositing_rust::display_list::tiles::{
     CellRange, TILE_BORDER_IN_DEVICE_PIXELS, TileCoord, entries_within, with_tile_border,
 };
-use libcompositing_rust::time::{Duration, MonotonicTime};
 use libgfx_rust::{Color, IntRect, IntSize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
