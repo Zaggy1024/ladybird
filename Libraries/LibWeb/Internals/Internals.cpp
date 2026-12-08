@@ -129,6 +129,7 @@
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/Streams/ReadableStream.h>
 #include <LibWeb/StyleValueRustFFI.h>
+#include <LibWeb/WebAudio/AudioServerConnection.h>
 #include <LibWeb/WebDriver/Actions.h>
 #include <LibWeb/WebDriver/ElementReference.h>
 #include <LibWeb/WebDriver/InputState.h>
@@ -3101,6 +3102,7 @@ void Internals::disconnect_audio_server()
 {
     if (auto connection = Audio::ClientConnection::acquire(); !connection.is_error())
         connection.value()->shutdown();
+    WebAudio::disconnect_audio_server();
 }
 
 static void inject_clock_tick_at_scroll_offset(DOM::Document& document, double frame_time_ms, Layout::RustFFI::FfiScrollOffset const* scroll_offset)

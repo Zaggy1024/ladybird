@@ -19,6 +19,7 @@
 #include <AK/Utf16String.h>
 #include <AK/Variant.h>
 #include <LibAudio/Forward.h>
+#include <LibAudio/PlaybackGroupId.h>
 #include <LibCamera/Forward.h>
 #include <LibCompositing/Types.h>
 #include <LibCore/Forward.h>
@@ -1158,8 +1159,9 @@ public:
     virtual void page_did_complete_paste_action() { }
     virtual void page_did_update_primary_selection(Utf16String const&) { }
 
-    // Every audio context and media element gets its own, which plays its sound for this page.
-    virtual NonnullRefPtr<Media::AudioOutputFactory> create_audio_output_factory();
+    // The group that every audio context plays its sound for this page in.
+    virtual Audio::PlaybackGroupId audio_context_playback_group();
+    // Every media element gets its own, which plays its sound for this page.
     virtual MediaClient::OwnedRemotePlaybackManager create_media_playback_manager(MediaClient::PlaybackMode = MediaClient::PlaybackMode::Default);
     // A media element adopted from another page's document plays its sound for this page from then on.
     virtual void rebind_media_playback_manager(MediaClient::RemotePlaybackManager const&);

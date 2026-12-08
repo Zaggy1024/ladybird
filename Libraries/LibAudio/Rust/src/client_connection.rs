@@ -179,6 +179,11 @@ impl ClientConnection {
         }));
     }
 
+    // The process's connection, if it has one now.
+    pub fn established() -> Option<Arc<ClientConnection>> {
+        PROCESS_STATE.lock().unwrap().connection.clone()
+    }
+
     // Fails unless the connection exists or the factory answers before it returns.
     pub fn acquire() -> ErrorOr<Arc<ClientConnection>> {
         let result = Arc::new(Mutex::new(None));
