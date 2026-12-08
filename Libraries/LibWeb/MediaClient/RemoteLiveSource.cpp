@@ -44,7 +44,7 @@ RemoteLiveSource::RemoteLiveSource(RustFFI::RemoteLiveSource const* source)
             .keyframe_needed = [](void* self) {
                 if (auto& callback = owner_of(self).on_keyframe_needed)
                     callback(); },
-            .added = [](void* self, RustFFI::Track const* track) { owner_of(self).m_added->resolve(Track::copy_of(*track)); },
+            .added = [](void* self, RustFFI::FfiTrack const* track) { owner_of(self).m_added->resolve(Track::from_ffi(*track)); },
             .failed = [](void* self, RustFFI::FfiDecoderError error) { owner_of(self).m_added->reject(DecoderError::from_ffi(error)); },
         });
 }
