@@ -8,7 +8,8 @@ use std::net::Ipv6Addr;
 
 use ak::parse_ascii_digits;
 
-use crate::time::{UnixDateTime, days_in_month};
+use crate::time::{days_in_month, unix_date_time_from_parts};
+use ak::time::{Duration, UnixDateTime};
 
 /// The most seconds a cookie may live for: 400 days.
 pub const MAXIMUM_COOKIE_AGE_IN_SECONDS: i64 = 400 * 24 * 60 * 60;
@@ -349,7 +350,7 @@ fn on_expires_attribute(parsed_cookie: &mut ParsedCookie, attribute_value: &str,
 
     // 3. Let cookie-age-limit be the maximum age of the cookie (which SHOULD be 400 days in the future or sooner, see
     //    Section 5.5).
-    let cookie_age_limit = now.saturating_add_seconds(MAXIMUM_COOKIE_AGE_IN_SECONDS);
+    let cookie_age_limit = now + Duration::from_seconds(MAXIMUM_COOKIE_AGE_IN_SECONDS);
 
     // 4. If the expiry-time is more than cookie-age-limit, the user agent MUST set the expiry time to cookie-age-limit
     //    in seconds.
@@ -403,9 +404,9 @@ fn expiry_time_from_max_age_attribute_at(attribute_value: &str, now: UnixDateTim
     // 8. Append an attribute to the cookie-attribute-list with an attribute-name of Max-Age and an attribute-value of
     //    expiry-time.
     Some(if delta_seconds <= 0 {
-        UnixDateTime::EARLIEST
+        UnixDateTime::earliest()
     } else {
-        now.saturating_add_seconds(delta_seconds)
+        now + Duration::from_seconds(delta_seconds)
     })
 }
 
@@ -575,7 +576,7 @@ pub fn parse_cookie_date(date_string: &str) -> Option<UnixDateTime> {
 
     // 7. Return the parsed-cookie-date as the result of this algorithm.
     // FIXME: This currently uses UNIX time, which is not equivalent to UTC due to leap seconds.
-    Some(UnixDateTime::from_unix_time_parts(
+    Some(unix_date_time_from_parts(
         year,
         month,
         day_of_month,
@@ -663,7 +664,7 @@ pub fn default_path(uri_path: &str) -> &str {
 mod tests {
     use super::*;
 
-    const NOW: UnixDateTime = UnixDateTime::from_parts(1_796_259_723, 500);
+    const NOW: UnixDateTime = UnixDateTime::from_nanoseconds_since_epoch(1_796_259_723_000_000_500);
 
     fn parse(cookie_string: &str) -> Option<ParsedCookie> {
         parse_cookie_at("/a/b/c", cookie_string, NOW)
@@ -763,12 +764,15 @@ mod tests {
         assert_eq!(max_age("+1"), None);
         assert_eq!(max_age("1a"), None);
         assert_eq!(max_age("1.5"), None);
-        assert_eq!(max_age("60"), Some(UnixDateTime::from_parts(1_796_259_783, 500)));
-        assert_eq!(max_age("0"), Some(UnixDateTime::EARLIEST));
-        assert_eq!(max_age("-0"), Some(UnixDateTime::EARLIEST));
-        assert_eq!(max_age("-60"), Some(UnixDateTime::EARLIEST));
-        assert_eq!(max_age("-99999999999999999999999"), Some(UnixDateTime::EARLIEST));
-        let limit = Some(NOW.saturating_add_seconds(MAXIMUM_COOKIE_AGE_IN_SECONDS));
+        assert_eq!(
+            max_age("60"),
+            Some(UnixDateTime::from_nanoseconds_since_epoch(1_796_259_783_000_000_500))
+        );
+        assert_eq!(max_age("0"), Some(UnixDateTime::earliest()));
+        assert_eq!(max_age("-0"), Some(UnixDateTime::earliest()));
+        assert_eq!(max_age("-60"), Some(UnixDateTime::earliest()));
+        assert_eq!(max_age("-99999999999999999999999"), Some(UnixDateTime::earliest()));
+        let limit = Some(NOW + Duration::from_seconds(MAXIMUM_COOKIE_AGE_IN_SECONDS));
         assert_eq!(max_age("34560000"), limit);
         assert_eq!(max_age("34560001"), limit);
         assert_eq!(max_age("99999999999999999999999"), limit);
@@ -776,7 +780,7 @@ mod tests {
         let cookie = parse("a=b; Max-Age=60; max-age=bogus").unwrap();
         assert_eq!(
             cookie.expiry_time_from_max_age_attribute,
-            Some(UnixDateTime::from_parts(1_796_259_783, 500))
+            Some(UnixDateTime::from_nanoseconds_since_epoch(1_796_259_783_000_000_500))
         );
         assert_eq!(cookie.expiry_time_from_expires_attribute, None);
     }
@@ -799,7 +803,7 @@ mod tests {
         // A time too far ahead becomes the latest time allowed.
         assert_eq!(
             expires("Fri, 31 Dec 9999 23:59:59 GMT"),
-            Some(NOW.saturating_add_seconds(MAXIMUM_COOKIE_AGE_IN_SECONDS))
+            Some(NOW + Duration::from_seconds(MAXIMUM_COOKIE_AGE_IN_SECONDS))
         );
         assert_eq!(expires("bogus"), None);
     }
