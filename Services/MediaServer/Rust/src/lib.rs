@@ -15,10 +15,13 @@ mod rust_demangle;
 #[path = "../../../../Libraries/RustPanic.rs"]
 mod rust_panic;
 
+pub mod audio;
 pub mod codecs;
 pub mod containers;
 #[cfg(all(test, cpp_media_libraries))]
 mod core_event_loop_tests;
+pub mod decoder_registrations;
+pub mod decoders;
 pub mod demuxer;
 pub mod demuxer_registry;
 pub mod demuxer_scan_thread;
@@ -27,5 +30,6 @@ pub mod insertion_ordered_map;
 pub mod ipc_types;
 pub mod media_stream;
 pub mod readonly_bytes_cursor;
+pub mod remote_video_decoder;
 #[cfg(test)]
 pub mod tests;

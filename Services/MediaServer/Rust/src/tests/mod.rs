@@ -15,6 +15,9 @@ pub use libmedia_rust::test_support::*;
 
 // The helpers that load test media into a stream, create its demuxer and decode it.
 pub mod streams;
+#[cfg(not(cpp_media_libraries))]
+pub mod video_frame_pool_stand_in;
+pub mod withholding_video_decoder;
 
 // The directory that holds the test media.
 pub fn test_media_directory() -> PathBuf {
