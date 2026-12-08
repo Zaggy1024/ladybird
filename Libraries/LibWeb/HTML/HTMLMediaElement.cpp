@@ -112,7 +112,7 @@ class HTMLMediaElement::ActiveVideoSink {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    explicit ActiveVideoSink(Media::VideoSinkHandle handle)
+    explicit ActiveVideoSink(Compositing::VideoSinkHandle handle)
         : m_handle(handle)
     {
     }
@@ -122,7 +122,7 @@ public:
         unregister();
     }
 
-    Media::VideoSinkHandle handle() const { return m_handle; }
+    Compositing::VideoSinkHandle handle() const { return m_handle; }
 
     void register_with(Compositor::CompositorHost& compositor_host)
     {
@@ -218,7 +218,7 @@ public:
     }
 
 private:
-    Media::VideoSinkHandle m_handle;
+    Compositing::VideoSinkHandle m_handle;
     Compositor::CompositorHost* m_compositor_host { nullptr };
     RefPtr<Compositing::VideoFramePresentationPage> m_presentation_page;
     WeakPtr<Compositing::VideoFrameHold> m_latest_hold;
@@ -2029,7 +2029,7 @@ void HTMLMediaElement::update_playback_of_audio_track(AudioTrack const& audio_tr
     update_screen_wake_lock();
 }
 
-Optional<Media::VideoSinkHandle> HTMLMediaElement::video_sink_handle() const
+Optional<Compositing::VideoSinkHandle> HTMLMediaElement::video_sink_handle() const
 {
     if (!m_active_video_sink)
         return {};
@@ -2109,7 +2109,7 @@ void HTMLMediaElement::attach_selected_video_track_sink(MediaClient::Track const
         Painting::push_video_paint_facts(*video_element);
 }
 
-void HTMLMediaElement::add_current_video_sink(Media::VideoSinkHandle handle)
+void HTMLMediaElement::add_current_video_sink(Compositing::VideoSinkHandle handle)
 {
     VERIFY(m_active_video_sink);
     VERIFY(m_active_video_sink->handle() == handle);
