@@ -30,6 +30,8 @@ pub mod demuxer_scan_thread;
 pub mod incrementally_populated_stream;
 pub mod insertion_ordered_map;
 pub mod ipc_types;
+pub mod live_demuxer;
+pub mod media_source_extensions;
 pub mod media_stream;
 pub mod processors;
 pub mod producers;
