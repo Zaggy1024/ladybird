@@ -40,7 +40,7 @@ use crate::ipc_types::{
     HTTP_Cookie_IncludeCredentials, HTTP_Cookie_PartitionContext, HTTP_Header, HTTP_Proxy, HTTP_ProxyType,
     IPC_TransportHandle, RequestServer_IsPrivate, RequestServer_RequestType, RequestServer_SiteBinding,
     Requests_CacheAccessBucket, Requests_CacheSizes, Requests_ExportedRequest, Requests_NetworkError,
-    Requests_RequestTimingInfo, URL_URL, UnixDateTime, request_client, request_server, request_server_control,
+    Requests_RequestTimingInfo, URL_URL, request_client, request_server, request_server_control,
     request_server_control_client,
 };
 use crate::network_usage::NetworkUsageMonitor;
@@ -690,11 +690,11 @@ impl Server {
             }
             Message::RemoveCacheEntriesAccessedSince(message) => {
                 if let Some(disk_cache) = &self.options.disk_cache {
-                    disk_cache.remove_entries_accessed_since(message.since.0);
+                    disk_cache.remove_entries_accessed_since(message.since);
                 }
                 self.alternative_services
                     .borrow_mut()
-                    .remove_entries_received_since(message.since.0);
+                    .remove_entries_received_since(message.since);
                 self.post_to_control(request_server_control_client::messages::RemovedCacheEntries {
                     clear_cache_request_id: message.clear_cache_request_id,
                 });
@@ -709,7 +709,7 @@ impl Server {
                     .options
                     .disk_cache
                     .as_ref()
-                    .map(|disk_cache| disk_cache.estimate_cache_size_accessed_since(message.since.0))
+                    .map(|disk_cache| disk_cache.estimate_cache_size_accessed_since(message.since))
                     .unwrap_or_default();
                 self.post_to_control(request_server_control_client::messages::EstimatedCacheSize {
                     cache_size_estimation_id: message.cache_size_estimation_id,
@@ -724,14 +724,14 @@ impl Server {
                     .options
                     .disk_cache
                     .as_ref()
-                    .map(|disk_cache| disk_cache.access_profile(message.granularity.0))
+                    .map(|disk_cache| disk_cache.access_profile(message.granularity))
                     .unwrap_or_default();
                 self.post_to_control(request_server_control_client::messages::RetrievedCacheAccessProfile {
                     access_profile_request_id: message.access_profile_request_id,
                     buckets: buckets
                         .into_iter()
                         .map(|bucket| Requests_CacheAccessBucket {
-                            last_access_time: UnixDateTime(bucket.last_access_time),
+                            last_access_time: bucket.last_access_time,
                             size: bucket.size,
                         })
                         .collect(),
@@ -739,7 +739,7 @@ impl Server {
             }
             Message::RemoveCacheEntriesAccessedBefore(message) => {
                 if let Some(disk_cache) = &self.options.disk_cache {
-                    disk_cache.remove_entries_accessed_before(message.before.0);
+                    disk_cache.remove_entries_accessed_before(message.before);
                 }
             }
             Message::SetPerformanceMonitorEnabled(message) => self.set_performance_monitor_enabled(message.enabled),
