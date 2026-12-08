@@ -19,6 +19,7 @@ pub mod audio;
 pub mod audio_discard_intervals;
 pub mod codecs;
 pub mod connection_from_client;
+pub mod connection_from_controller;
 pub mod containers;
 #[cfg(all(test, cpp_media_libraries))]
 mod core_event_loop_tests;
