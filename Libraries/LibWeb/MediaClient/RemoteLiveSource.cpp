@@ -22,12 +22,12 @@ static Vector<u16> code_units_of(Utf16String const& string)
 
 using WeakSource = WeakPtr<RemoteLiveSource>;
 
-NonnullRefPtr<RemoteLiveSource> RemoteLiveSource::create_for_audio(RemotePlaybackManager& playback_manager, u32 sample_rate, u8 channel_count, Utf16String const& label)
+NonnullRefPtr<RemoteLiveSource> RemoteLiveSource::create_for_audio(RemotePlaybackManager const& playback_manager, u32 sample_rate, u8 channel_count, Utf16String const& label)
 {
     return adopt_ref(*new RemoteLiveSource(RustFFI::media_client_live_source_create_for_audio(&playback_manager.rust_playback_manager(), sample_rate, channel_count, code_units_of(label).span())));
 }
 
-NonnullRefPtr<RemoteLiveSource> RemoteLiveSource::create_for_video(RemotePlaybackManager& playback_manager, Utf16String const& label)
+NonnullRefPtr<RemoteLiveSource> RemoteLiveSource::create_for_video(RemotePlaybackManager const& playback_manager, Utf16String const& label)
 {
     return adopt_ref(*new RemoteLiveSource(RustFFI::media_client_live_source_create_for_video(&playback_manager.rust_playback_manager(), code_units_of(label).span())));
 }
