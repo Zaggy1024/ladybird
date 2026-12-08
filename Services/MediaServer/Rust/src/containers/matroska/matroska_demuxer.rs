@@ -23,7 +23,7 @@ use libcore_rust::event_loop_handle::EventLoopHandle;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::container_id::{ContainerID, ContainerMimeType};
-use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use libmedia_rust::demuxer_registry::matroska_demuxer_supports_container_mime_type;
 use libmedia_rust::demuxer_scan_state::DemuxerScanState;
 use libmedia_rust::frame_flags::FrameFlags;
@@ -341,11 +341,7 @@ impl DemuxerTrackReader for MatroskaTrackReader {
         let mut codec_configuration: Option<Box<[u8]>> = None;
         if status.needs_codec_configuration {
             status.needs_codec_configuration = false;
-            let codec_private_data = track_entry.codec_private_data();
-            let mut configuration = Vec::new();
-            libmedia_rust::decoder_try_alloc!(configuration.try_reserve_exact(codec_private_data.len()));
-            configuration.extend_from_slice(codec_private_data);
-            codec_configuration = Some(configuration.into_boxed_slice());
+            codec_configuration = Some(try_copy_bytes(track_entry.codec_private_data())?);
         }
 
         let timestamp = block.timestamp().unwrap();

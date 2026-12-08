@@ -11,7 +11,9 @@ use libaudio_rust::channel_map::{Channel, ChannelMap};
 use libaudio_rust::sample_specification::SampleSpecification;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codec_parameters::ParsedCodec;
-use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use libmedia_rust::decoder_error::{
+    DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes, try_zeroed_bytes,
+};
 use libmedia_rust::decoder_try_alloc;
 use libmedia_rust::limits::audio_sample_rate_is_outside_limits;
 use libmedia_rust::track::{self, AudioData, Track, VideoData};
@@ -169,20 +171,6 @@ pub type PageHeaderReadResult = Result<PageHeader, PageReadFailure>;
 
 pub type SharedCursor<'a> = &'a mut (dyn MediaStreamCursor + 'static);
 
-fn copy_bytes(bytes: &[u8]) -> DecoderErrorOr<Box<[u8]>> {
-    let mut copy = Vec::new();
-    decoder_try_alloc!(copy.try_reserve_exact(bytes.len()));
-    copy.extend_from_slice(bytes);
-    Ok(copy.into_boxed_slice())
-}
-
-fn create_zeroed(size: usize) -> DecoderErrorOr<Box<[u8]>> {
-    let mut data = Vec::new();
-    decoder_try_alloc!(data.try_reserve_exact(size));
-    data.resize(size, 0);
-    Ok(data.into_boxed_slice())
-}
-
 fn load_little_endian_u16(bytes: &[u8], offset: usize) -> u16 {
     u16::from_le_bytes(bytes[offset..][..2].try_into().unwrap())
 }
@@ -316,7 +304,7 @@ impl<Cursor: BorrowMut<dyn MediaStreamCursor>> PageIterator<Cursor> {
         }
 
         if let Some(segment_sizes) = segment_sizes {
-            *segment_sizes = copy_bytes(segments)?;
+            *segment_sizes = try_copy_bytes(segments)?;
         }
 
         Ok(Ok(PageHeader {
@@ -345,7 +333,7 @@ impl<Cursor: BorrowMut<dyn MediaStreamCursor>> PageIterator<Cursor> {
         let payload_position = position
             .wrapping_add(PAGE_HEADER_SIZE)
             .wrapping_add(segment_sizes.len());
-        let mut payload = create_zeroed(header.end_position().wrapping_sub(payload_position))?;
+        let mut payload = try_zeroed_bytes(header.end_position().wrapping_sub(payload_position))?;
         if !try_read_exactly_at(self.cursor(), payload_position, &mut payload)? {
             return Ok(None);
         }
@@ -813,7 +801,7 @@ pub fn build_codec_initialization_data(
 ) -> DecoderErrorOr<Box<[u8]>> {
     assert!(!header_packets.is_empty());
     match identification.codec_id {
-        CodecID::Opus => copy_bytes(&header_packets[0]),
+        CodecID::Opus => try_copy_bytes(&header_packets[0]),
         CodecID::FLAC => {
             // The native stream marker and a STREAMINFO block marked as the last, which is what FLAC streams start
             // with.

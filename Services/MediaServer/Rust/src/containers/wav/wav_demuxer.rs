@@ -18,7 +18,7 @@ use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::container_id::{ContainerID, ContainerMimeType};
-use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_zeroed_bytes};
 use libmedia_rust::demuxer_registry::wav_demuxer_supports_container_mime_type;
 use libmedia_rust::demuxer_scan_state::DemuxerScanState;
 use libmedia_rust::frame_flags::FrameFlags;
@@ -273,9 +273,7 @@ impl DemuxerTrackReader for TrackContext {
         }
 
         let data_size = frame_count.wrapping_mul(bytes_per_frame) as usize;
-        let mut data = Vec::new();
-        libmedia_rust::decoder_try_alloc!(data.try_reserve_exact(data_size));
-        data.resize(data_size, 0);
+        let mut data = try_zeroed_bytes(data_size)?.into_vec();
         status.cursor.seek_to_position(status.position as usize)?;
         let read_byte_count = status.cursor.read_into(&mut data)? as u64;
         // A stream that ends before its header said, or never said, delivers what it has in whole frames.

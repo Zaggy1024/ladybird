@@ -20,8 +20,7 @@ use ak::time::Duration;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::container_id::ContainerID;
-use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
-use libmedia_rust::decoder_try_alloc;
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::media_source_extensions::byte_stream_formats::isobmff_byte_stream_supports_codec;
 use libmedia_rust::track::Track;
@@ -172,10 +171,7 @@ fn read_sample(
         index: sample.sample_description_index,
     };
     if *active_description != current_sample_description {
-        let mut copy = Vec::new();
-        decoder_try_alloc!(copy.try_reserve_exact(sample_entry.codec_initialization_data.len()));
-        copy.extend_from_slice(&sample_entry.codec_initialization_data);
-        new_codec_configuration = Some(copy.into_boxed_slice());
+        new_codec_configuration = Some(try_copy_bytes(&sample_entry.codec_initialization_data)?);
     }
     *active_description = current_sample_description;
 

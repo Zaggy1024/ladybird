@@ -21,7 +21,7 @@ use libcore_rust::event_loop_handle::EventLoopHandle;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::container_id::{ContainerID, ContainerMimeType};
-use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use libmedia_rust::demuxer_scan_state::DemuxerScanState;
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::seek_mode::SeekMode;
@@ -375,10 +375,7 @@ impl DemuxerTrackReader for ISOBMFFTrackReader {
         };
         let mut configuration: Option<Box<[u8]>> = None;
         if self.description_index != Some(sample.sample_description_index) {
-            let mut copy = Vec::new();
-            decoder_try_alloc!(copy.try_reserve_exact(entry.codec_initialization_data.len()));
-            copy.extend_from_slice(&entry.codec_initialization_data);
-            configuration = Some(copy.into_boxed_slice());
+            configuration = Some(try_copy_bytes(&entry.codec_initialization_data)?);
         }
         self.description_index = Some(sample.sample_description_index);
         // Treat the first frame as a random access point, since the file must begin with one to decode.

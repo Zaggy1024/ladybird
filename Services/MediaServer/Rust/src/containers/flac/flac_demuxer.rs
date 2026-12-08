@@ -20,8 +20,7 @@ use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::container_id::{ContainerID, ContainerMimeType};
-use libmedia_rust::decoder_error::{DecoderErrorCategory, DecoderErrorOr};
-use libmedia_rust::decoder_try_alloc;
+use libmedia_rust::decoder_error::{DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use libmedia_rust::demuxer_scan_state::DemuxerScanState;
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::seek_mode::SeekMode;
@@ -536,11 +535,7 @@ impl DemuxerTrackReader for FLACTrackReader {
         let mut codec_configuration: Option<Box<[u8]>> = None;
         if status.needs_codec_configuration {
             status.needs_codec_configuration = false;
-            let codec_initialization_data = self.reader.codec_initialization_data();
-            let mut configuration = Vec::new();
-            decoder_try_alloc!(configuration.try_reserve_exact(codec_initialization_data.len()));
-            configuration.extend_from_slice(codec_initialization_data);
-            codec_configuration = Some(configuration.into_boxed_slice());
+            codec_configuration = Some(try_copy_bytes(self.reader.codec_initialization_data())?);
         }
 
         let timestamp =

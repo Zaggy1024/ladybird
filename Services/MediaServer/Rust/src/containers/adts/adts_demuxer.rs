@@ -23,7 +23,7 @@ use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::codecs::aac;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::container_id::{ContainerID, ContainerMimeType};
-use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use libmedia_rust::demuxer_registry::adts_demuxer_supports_container_mime_type;
 use libmedia_rust::demuxer_scan_state::DemuxerScanState;
 use libmedia_rust::frame_flags::FrameFlags;
@@ -363,10 +363,7 @@ impl DemuxerTrackReader for TrackContext {
         let mut codec_configuration = None;
         if status.needs_codec_configuration {
             status.needs_codec_configuration = false;
-            let mut configuration = Vec::new();
-            libmedia_rust::decoder_try_alloc!(configuration.try_reserve_exact(self.codec_configuration.len()));
-            configuration.extend_from_slice(&self.codec_configuration);
-            codec_configuration = Some(configuration.into_boxed_slice());
+            codec_configuration = Some(try_copy_bytes(&self.codec_configuration)?);
         }
 
         // Every frame can begin decoding, so every frame is a keyframe to seek to.

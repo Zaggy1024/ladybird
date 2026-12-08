@@ -21,7 +21,9 @@ use libcore_rust::event_loop_handle::EventLoopHandle;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::container_id::{ContainerID, ContainerMimeType};
-use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use libmedia_rust::decoder_error::{
+    DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes, try_zeroed_bytes,
+};
 use libmedia_rust::decoder_try_alloc;
 use libmedia_rust::demuxer_scan_state::DemuxerScanState;
 use libmedia_rust::frame_flags::FrameFlags;
@@ -47,13 +49,6 @@ const MAXIMUM_TAIL_PROBE_WINDOW_COUNT: usize = 4;
 // Opus needs this much audio decoded ahead of a position before its output converges there.
 const OPUS_SEEK_PREROLL: Duration = Duration::from_milliseconds(80);
 const SEEK_LEAD: Duration = Duration::from_milliseconds(500);
-
-fn copy_bytes(bytes: &[u8]) -> DecoderErrorOr<Box<[u8]>> {
-    let mut copy = Vec::new();
-    decoder_try_alloc!(copy.try_reserve_exact(bytes.len()));
-    copy.extend_from_slice(bytes);
-    Ok(copy.into_boxed_slice())
-}
 
 #[derive(Clone, Debug, Default)]
 struct StreamDescription {
@@ -185,7 +180,7 @@ impl Link {
             ..Default::default()
         };
         for stream in &self.streams {
-            let codec_initialization_data = copy_bytes(&stream.codec_initialization_data)?;
+            let codec_initialization_data = try_copy_bytes(&stream.codec_initialization_data)?;
             decoder_try_alloc!(link.streams.try_reserve(1));
             link.streams.push(LinkStream {
                 serial_number: stream.serial_number,
@@ -436,10 +431,8 @@ fn probe_tail(cursor: SharedCursor<'_>, link: &Link, stream_size: usize) -> Deco
         } else {
             0
         });
-        let mut window_data = Vec::new();
         let window_size = window_end.wrapping_sub(window_start);
-        decoder_try_alloc!(window_data.try_reserve_exact(window_size));
-        window_data.resize(window_size, 0);
+        let mut window_data = try_zeroed_bytes(window_size)?;
         cursor.seek_to_position(window_start)?;
         if let Err(error) = cursor.read_into(&mut window_data)
             && error.category() != DecoderErrorCategory::EndOfStream
@@ -1508,7 +1501,7 @@ impl DemuxerTrackReader for OggTrackReader {
                 if status.needs_codec_configuration {
                     status.needs_codec_configuration = false;
                     let stream = &status.link.streams[status.stream_index.unwrap()];
-                    frame.set_new_codec_configuration(copy_bytes(&stream.codec_initialization_data)?);
+                    frame.set_new_codec_configuration(try_copy_bytes(&stream.codec_initialization_data)?);
                 }
                 return Ok(frame);
             }
