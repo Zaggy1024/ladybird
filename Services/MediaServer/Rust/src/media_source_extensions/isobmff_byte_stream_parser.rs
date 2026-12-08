@@ -23,6 +23,7 @@ use libmedia_rust::container_id::ContainerID;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::decoder_try_alloc;
 use libmedia_rust::frame_flags::FrameFlags;
+use libmedia_rust::media_source_extensions::byte_stream_formats::isobmff_byte_stream_supports_codec;
 use libmedia_rust::track::Track;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -218,19 +219,7 @@ impl ISOBMFFByteStreamParser {
     }
 
     pub fn supports_codec(codec_string: &str, codec_id: CodecID) -> bool {
-        if !Reader::supports_codec(codec_id) {
-            return false;
-        }
-        if codec_id == CodecID::VP8 {
-            return false;
-        }
-        if codec_id == CodecID::VP9 {
-            return codec_string.starts_with("vp09");
-        }
-        if codec_id == CodecID::MP3 {
-            return codec_string.starts_with("mp4a.");
-        }
-        true
+        isobmff_byte_stream_supports_codec(codec_string, codec_id)
     }
 
     // https://w3c.github.io/mse-byte-stream-format-isobmff/#iso-media-segments

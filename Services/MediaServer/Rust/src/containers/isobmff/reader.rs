@@ -227,18 +227,7 @@ pub struct Reader;
 
 impl Reader {
     pub fn supports_codec(codec_id: CodecID) -> bool {
-        matches!(
-            codec_id,
-            CodecID::AV1
-                | CodecID::H264
-                | CodecID::H265
-                | CodecID::VP8
-                | CodecID::VP9
-                | CodecID::MP3
-                | CodecID::AAC
-                | CodecID::Opus
-                | CodecID::FLAC
-        )
+        libmedia_rust::demuxer_registry::isobmff_supports_codec(codec_id)
     }
 
     pub fn read_box_header(streamer: &mut Streamer<'_>) -> DecoderErrorOr<BoxHeader> {

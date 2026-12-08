@@ -13,7 +13,6 @@ use crate::containers::matroska::element_ids::*;
 use crate::containers::matroska::reader::{ElementIterationDecision, IterationDecision, Reader};
 use crate::containers::matroska::streamer::Streamer;
 use crate::containers::matroska::track_block_context::{TrackBlockContext, TrackBlockContexts};
-use crate::containers::matroska::utilities;
 use crate::insertion_ordered_map::InsertionOrderedMap;
 use crate::media_stream::{MediaStreamCursor, StreamSeekMode};
 use ak::math::clamp_to;
@@ -23,6 +22,7 @@ use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::container_id::ContainerID;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::frame_flags::FrameFlags;
+use libmedia_rust::media_source_extensions::byte_stream_formats::webm_byte_stream_supports_codec;
 use libmedia_rust::track::Track;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -81,8 +81,8 @@ impl WebMByteStreamParser {
         Self::default()
     }
 
-    pub fn supports_codec(_codec_string: &str, codec_id: CodecID) -> bool {
-        utilities::supports_codec_in_container(ContainerID::WebM, codec_id)
+    pub fn supports_codec(codec_string: &str, codec_id: CodecID) -> bool {
+        webm_byte_stream_supports_codec(codec_string, codec_id)
     }
 
     pub fn codec_id_for_track(&self, track_number: u64) -> CodecID {
