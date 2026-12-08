@@ -39,6 +39,7 @@ pub mod scroll_snap_controller;
 pub mod scrollbar_controller;
 pub mod surfaces;
 pub mod video_frame_ffi;
+pub mod video_presentation;
 pub mod webgl;
 pub mod wheel_gesture_routing;
 pub mod window_server;
