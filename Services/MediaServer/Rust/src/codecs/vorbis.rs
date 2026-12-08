@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::media_stream::{Endianness, MediaStreamCursor, MediaStreamCursorExtensions};
+use crate::media_stream::{MediaStreamCursor, MediaStreamCursorExtensions};
 use libmedia_rust::codecs::bit_reader::BitReader;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorOr};
 
@@ -200,7 +200,7 @@ impl PacketDurationParser {
         }
 
         // https://xiph.org/vorbis/doc/Vorbis_I_spec.html#x1-730004.3.1
-        let first_byte = cursor.read_value::<u8>(Endianness::Big)?;
+        let first_byte = cursor.read_array().map(u8::from_be_bytes)?;
         if (first_byte & 1) != 0 {
             return Err(DecoderError::corrupted("Vorbis packet is not an audio packet"));
         }
