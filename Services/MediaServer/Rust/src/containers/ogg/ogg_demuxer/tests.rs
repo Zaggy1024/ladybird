@@ -415,6 +415,21 @@ fn demuxer_leaves_opus_pre_skip_out_and_trims_the_last_packet() {
     );
 }
 
+#[cfg(cpp_media_libraries)]
+#[test]
+fn demuxer_feeds_decoders_to_the_end() {
+    let _installed_decoders = streams::install_audio_decoders_for_test();
+    streams::decode_audio(
+        "Ogg/sine_opus_1005ms.ogg",
+        48000,
+        1,
+        OPUS_SAMPLE_COUNT as usize,
+        None,
+        None,
+    );
+    streams::decode_audio("buffered-ranges/tone_flac.ogg", 44100, 1, 1_323_000, None, None);
+}
+
 #[test]
 fn demuxer_reads_theora_frames_and_their_keyframes() {
     let demuxer = demuxer_for(&read_fixture("Ogg/theora_vorbis_10fps.ogg")).unwrap();
@@ -428,6 +443,55 @@ fn demuxer_reads_theora_frames_and_their_keyframes() {
             Duration::from_milliseconds(i as i64 * 100)
         );
         assert_eq!(frame.is_keyframe(), i % 10 == 0);
+    }
+}
+
+#[cfg(cpp_media_libraries)]
+#[test]
+fn theora_frames_decode_to_the_end() {
+    use crate::decoder_registrations::ffmpeg_video_decoders;
+    use crate::decoders::ffi::load_bundled_ffmpeg;
+    use crate::decoders::registry::install_video_decoders;
+    use crate::decoders::registry::tests::lock_installed_decoders_for_test;
+    use crate::producers::decoded_video_producer::DecodedVideoProducer;
+    use libmedia_rust::pipeline_status::PipelineStatus;
+    use libmedia_rust::producers::video_producer::VideoProducer;
+    use libmedia_rust::video_decoder_registry::VideoDecoderSet;
+
+    let _installed_decoders = lock_installed_decoders_for_test();
+    load_bundled_ffmpeg().unwrap();
+    install_video_decoders(vec![VideoDecoderSet::Registrations(ffmpeg_video_decoders())]);
+
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let demuxer = demuxer_for(&read_fixture("Ogg/theora_vorbis_10fps.ogg")).unwrap();
+    let track = demuxer.get_preferred_track_for_type(TrackType::Video).unwrap();
+    let producer = DecodedVideoProducer::try_create(
+        event_loop.handle(),
+        &demuxer,
+        track.as_ref().unwrap(),
+        DecodedVideoProducer::DEFAULT_AUTO_SUSPEND_IDLE_TIMEOUT,
+    )
+    .unwrap();
+    producer.set_error_handler(Some(Box::new(|error| {
+        panic!("Decoding failed: {}", error.description());
+    })));
+    producer.start();
+
+    let mut timestamps: Vec<Duration> = Vec::new();
+    assert!(spin_until_or_deadline(&event_loop, || {
+        loop {
+            let output = producer.peek();
+            if output.status == PipelineStatus::HaveData {
+                timestamps.push(output.frame.unwrap().timestamp());
+                producer.consume();
+                continue;
+            }
+            return output.status == PipelineStatus::EndOfStream;
+        }
+    }));
+    assert_eq!(timestamps.len(), THEORA_FRAME_COUNT);
+    for (i, timestamp) in timestamps.iter().enumerate() {
+        assert_eq!(*timestamp, Duration::from_milliseconds(i as i64 * 100));
     }
 }
 

@@ -615,3 +615,24 @@ fn demuxer_reads_no_more_of_a_seek_table_than_it_can_use() {
     );
 }
 
+#[cfg(cpp_media_libraries)]
+#[test]
+fn demuxer_feeds_a_decoder_to_the_end() {
+    let _installed_decoders = streams::install_audio_decoders_for_test();
+    streams::decode_audio(
+        "buffered-ranges/tone.flac",
+        TONE_SAMPLE_RATE,
+        2,
+        TONE_SAMPLE_COUNT as usize,
+        None,
+        None,
+    );
+    streams::decode_audio(
+        "FLAC/tone_8000_mono_seekpoints.flac",
+        SEEKPOINTS_SAMPLE_RATE,
+        1,
+        40000,
+        None,
+        None,
+    );
+}

@@ -20,6 +20,7 @@ pub mod codecs;
 pub mod containers;
 #[cfg(all(test, cpp_media_libraries))]
 mod core_event_loop_tests;
+pub mod decode_audio_stream;
 pub mod decoder_registrations;
 pub mod decoders;
 pub mod demuxer;
@@ -29,6 +30,7 @@ pub mod incrementally_populated_stream;
 pub mod insertion_ordered_map;
 pub mod ipc_types;
 pub mod media_stream;
+pub mod producers;
 pub mod readonly_bytes_cursor;
 pub mod remote_video_decoder;
 #[cfg(test)]
