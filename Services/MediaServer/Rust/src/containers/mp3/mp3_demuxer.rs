@@ -30,6 +30,7 @@ use libmedia_rust::seek_mode::SeekMode;
 use libmedia_rust::time_ranges::{BufferedRangesScan, TimeRanges};
 use libmedia_rust::track::{self, AudioData, Track};
 use libmedia_rust::track_type::TrackType;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 struct FrameScanSource;
@@ -123,7 +124,7 @@ pub struct MP3Demuxer {
 
     seek_scanning_cursor: Arc<Mutex<Box<dyn MediaStreamCursor>>>,
 
-    track_context_was_created: Mutex<bool>,
+    track_context_was_created: AtomicBool,
 }
 
 impl MP3Demuxer {
@@ -150,7 +151,7 @@ impl MP3Demuxer {
             track,
             buffered_scan_thread: None,
             seek_scanning_cursor: Arc::new(Mutex::new(seek_scanning_cursor)),
-            track_context_was_created: Mutex::new(false),
+            track_context_was_created: AtomicBool::new(false),
         }
     }
 
@@ -228,9 +229,7 @@ impl Demuxer for MP3Demuxer {
         let mut cursor = self.stream.create_cursor();
         cursor.set_is_blocking(true);
 
-        let mut track_context_was_created = self.track_context_was_created.lock().unwrap();
-        assert!(!*track_context_was_created);
-        *track_context_was_created = true;
+        assert!(!self.track_context_was_created.swap(true, Ordering::SeqCst));
         let control = Arc::new(CursorTrackControl {
             cursor_control: cursor.control(),
         });
