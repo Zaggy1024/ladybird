@@ -9,21 +9,20 @@ use crate::codec_id::CodecID;
 use crate::frame_flags::{FrameFlags, has_flag};
 use ak::time::Duration;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CodedFrame {
     codec_id: CodecID,
     flags: FrameFlags,
-    has_new_codec_configuration: bool,
     // Stored here to fit in padding.
-    maximum_scene_luminance: f32,
+    maximum_scene_luminance: Option<f32>,
     presentation_timestamp: Duration,
     decode_timestamp: Duration,
     duration: Duration,
     leading_discard: Duration,
     trailing_discard: Duration,
     data: Box<[u8]>,
-    new_codec_configuration: Box<[u8]>,
-    alpha_data: Box<[u8]>,
+    new_codec_configuration: Option<Box<[u8]>>,
+    alpha_data: Option<Box<[u8]>>,
 }
 
 impl CodedFrame {
@@ -39,16 +38,15 @@ impl CodedFrame {
         Self {
             codec_id,
             flags,
-            has_new_codec_configuration: new_codec_configuration.is_some(),
-            maximum_scene_luminance: 0.0,
+            maximum_scene_luminance: None,
             presentation_timestamp,
             decode_timestamp,
             duration,
             leading_discard: Duration::zero(),
             trailing_discard: Duration::zero(),
             data,
-            new_codec_configuration: new_codec_configuration.unwrap_or_default(),
-            alpha_data: Box::default(),
+            new_codec_configuration,
+            alpha_data: None,
         }
     }
 
@@ -124,26 +122,20 @@ impl CodedFrame {
 
     // The brightest light in the frame's scene in cd/m², where the container carries it apart from the bitstream.
     pub fn maximum_scene_luminance(&self) -> Option<f32> {
-        if self.maximum_scene_luminance > 0.0 {
-            return Some(self.maximum_scene_luminance);
-        }
-        None
+        self.maximum_scene_luminance
     }
 
     pub fn set_maximum_scene_luminance(&mut self, luminance: Option<f32>) {
-        self.maximum_scene_luminance = luminance.unwrap_or(0.0);
+        self.maximum_scene_luminance = luminance.filter(|&luminance| luminance > 0.0);
     }
 
     // The alpha of the frame's picture, coded as a separate frame that the container carries beside this one.
     pub fn alpha_data(&self) -> Option<&[u8]> {
-        if self.alpha_data.is_empty() {
-            return None;
-        }
-        Some(&self.alpha_data)
+        self.alpha_data.as_deref()
     }
 
     pub fn set_alpha_data(&mut self, alpha_data: Box<[u8]>) {
-        self.alpha_data = alpha_data;
+        self.alpha_data = (!alpha_data.is_empty()).then_some(alpha_data);
     }
 
     pub fn is_keyframe(&self) -> bool {
@@ -155,43 +147,11 @@ impl CodedFrame {
     }
 
     pub fn new_codec_configuration(&self) -> Option<&[u8]> {
-        if !self.has_new_codec_configuration {
-            return None;
-        }
-        Some(&self.new_codec_configuration)
+        self.new_codec_configuration.as_deref()
     }
 
     pub fn set_new_codec_configuration(&mut self, new_codec_configuration: Box<[u8]>) {
-        self.new_codec_configuration = new_codec_configuration;
-        self.has_new_codec_configuration = true;
-    }
-
-    fn new_codec_configuration_storage(&self) -> Option<Box<[u8]>> {
-        if !self.has_new_codec_configuration {
-            return None;
-        }
-        Some(self.new_codec_configuration.clone())
-    }
-}
-
-impl Clone for CodedFrame {
-    fn clone(&self) -> Self {
-        let mut frame = CodedFrame::new(
-            self.codec_id,
-            self.presentation_timestamp,
-            self.decode_timestamp,
-            self.duration,
-            self.flags,
-            self.data.clone(),
-            self.new_codec_configuration_storage(),
-        );
-        frame.leading_discard = self.leading_discard;
-        frame.trailing_discard = self.trailing_discard;
-        frame.maximum_scene_luminance = self.maximum_scene_luminance;
-        if !self.alpha_data.is_empty() {
-            frame.alpha_data = self.alpha_data.clone();
-        }
-        frame
+        self.new_codec_configuration = Some(new_codec_configuration);
     }
 }
 
