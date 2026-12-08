@@ -134,7 +134,7 @@ if (NOT WIN32)
     add_custom_target(rust-tests ALL DEPENDS "${rust_tests_stamp}")
     add_dependencies(rust-tests generate_RustEchoServerEndpoint.h)
     if (NOT rust_test_exclusions)
-        add_dependencies(rust-tests AK LibAudio LibAudioTestSupport LibCore LibUnicode LibURL)
+        add_dependencies(rust-tests AK LibAudio LibAudioTestSupport LibCore LibMedia LibMediaCodecs LibMediaTestSupport LibUnicode LibURL)
     endif()
 
     add_test(NAME RustWorkspace COMMAND ${rust_workspace_test_command})
