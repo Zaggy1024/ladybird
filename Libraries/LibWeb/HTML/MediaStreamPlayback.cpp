@@ -8,10 +8,10 @@
 #include <AK/Mutex.h>
 #include <LibCore/EventLoop.h>
 #include <LibMedia/FFmpeg/FFmpegAudioConverter.h>
-#include <LibMediaClient/RemoteLiveSource.h>
-#include <LibMediaClient/RemotePlaybackManager.h>
 #include <LibMediaCodecs/AudioBlock.h>
 #include <LibWeb/HTML/MediaStreamPlayback.h>
+#include <LibWeb/MediaClient/RemoteLiveSource.h>
+#include <LibWeb/MediaClient/RemotePlaybackManager.h>
 
 namespace Web::HTML {
 
@@ -234,7 +234,7 @@ NonnullRefPtr<MediaClient::RemoteLiveSource> MediaStreamPlayback::create_live_so
 // The addition may have settled already, so this is only called once the subscription is stored.
 void MediaStreamPlayback::watch_addition_of_live_source(MediaClient::RemoteLiveSource& live_source, Utf16String media_stream_track_id)
 {
-    live_source.added().when_resolved([weak_self = make_weak_ptr<MediaStreamPlayback>(), live_source = &live_source, media_stream_track_id = move(media_stream_track_id)](Media::Track const& playback_track) {
+    live_source.added().when_resolved([weak_self = make_weak_ptr<MediaStreamPlayback>(), live_source = &live_source, media_stream_track_id = move(media_stream_track_id)](MediaClient::Track const& playback_track) {
         // The track may have left the stream in the meantime, which removed its source.
         auto* subscription = weak_self ? weak_self->find_subscription_for_live_source(*live_source) : nullptr;
         if (!subscription)
@@ -243,9 +243,9 @@ void MediaStreamPlayback::watch_addition_of_live_source(MediaClient::RemoteLiveS
         if (weak_self->on_track_added)
             weak_self->on_track_added(playback_track, media_stream_track_id);
     });
-    live_source.added().when_rejected([weak_self = make_weak_ptr<MediaStreamPlayback>(), live_source = &live_source](Media::DecoderError const& error) {
+    live_source.added().when_rejected([weak_self = make_weak_ptr<MediaStreamPlayback>(), live_source = &live_source](MediaClient::DecoderError const& error) {
         // A source that is removed while being added goes with its subscription.
-        if (error.category() == Media::DecoderErrorCategory::Aborted)
+        if (error.category() == MediaClient::DecoderErrorCategory::Aborted)
             return;
         dbgln("MediaStreamPlayback: Unable to play a track: {}", error.description());
         auto* subscription = weak_self ? weak_self->find_subscription_for_live_source(*live_source) : nullptr;
@@ -287,7 +287,7 @@ void MediaStreamPlayback::subscribe(MediaCapture::MediaStreamTrack& track)
 
     auto sink = adopt_ref(*new MediaCapture::VideoFrameSink);
     sink->on_frame = [live_source](MediaCapture::EncodedVideoFrame const& frame) {
-        live_source->push_video_frame(frame.codec_id, frame.is_key_frame, frame.captured_at, frame.data);
+        live_source->push_video_frame(to_underlying(frame.codec_id), frame.is_key_frame, frame.captured_at, frame.data);
     };
     // A disabled track is shown as black by its source in playback, from the frames that its track still gives.
     sink->on_output_change = [live_source, track = GC::Weak { track }] {

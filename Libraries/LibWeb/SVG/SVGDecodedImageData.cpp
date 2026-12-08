@@ -14,7 +14,6 @@
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibJS/Runtime/ExternalMemory.h>
 #include <LibMedia/Sinks/AudioOutputFactory.h>
-#include <LibMediaClient/RemotePlaybackManager.h>
 #include <LibTextCodec/Decoder.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/Compositor/CompositorHost.h>
@@ -24,6 +23,7 @@
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/Window.h>
+#include <LibWeb/MediaClient/RemotePlaybackManager.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Painting/PaintableTypes.h>
@@ -542,7 +542,7 @@ NonnullRefPtr<Media::AudioOutputFactory> SVGDecodedImageData::SVGPageClient::cre
     return m_host_page->client().create_audio_output_factory();
 }
 
-NonnullOwnPtr<MediaClient::RemotePlaybackManager> SVGDecodedImageData::SVGPageClient::create_media_playback_manager(Media::PlaybackMode mode)
+NonnullOwnPtr<MediaClient::RemotePlaybackManager> SVGDecodedImageData::SVGPageClient::create_media_playback_manager(MediaClient::PlaybackMode mode)
 {
     return m_host_page->client().create_media_playback_manager(mode);
 }
