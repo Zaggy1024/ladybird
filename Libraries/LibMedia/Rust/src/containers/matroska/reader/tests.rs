@@ -516,7 +516,7 @@ fn expect_approximate(value: f32, expected: f32) {
 
 #[test]
 fn reader_reads_segment_with_no_declared_size_and_no_cues() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&make_matroska_without_cues(
+    let stream = IncrementallyPopulatedStream::create_from_data(&make_matroska_without_cues(
         SegmentSize::Undeclared,
         ClusterSize::Known,
     ));
@@ -528,7 +528,7 @@ fn reader_reads_segment_with_no_declared_size_and_no_cues() {
 
 #[test]
 fn reader_reads_cluster_with_no_declared_size() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&make_matroska_without_cues(
+    let stream = IncrementallyPopulatedStream::create_from_data(&make_matroska_without_cues(
         SegmentSize::Undeclared,
         ClusterSize::Unknown,
     ));
@@ -540,7 +540,7 @@ fn reader_reads_cluster_with_no_declared_size() {
 
 #[test]
 fn reader_reads_segment_that_ends_before_its_declared_size() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&make_matroska_without_cues(
+    let stream = IncrementallyPopulatedStream::create_from_data(&make_matroska_without_cues(
         SegmentSize::LongerThanTheStream,
         ClusterSize::Known,
     ));
@@ -569,7 +569,7 @@ fn reader_follows_linked_seek_heads() {
 #[test]
 fn reader_limits_linked_seek_head_traversal() {
     let file = make_matroska_with_linked_seek_heads(9);
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&file.data);
+    let stream = IncrementallyPopulatedStream::create_from_data(&file.data);
 
     let reader = reader_from_stream(&stream).unwrap();
     let cue_points = reader.cue_points_for_track(1);
@@ -579,7 +579,7 @@ fn reader_limits_linked_seek_head_traversal() {
 
 #[test]
 fn reader_ignores_cue_positions_for_undeclared_tracks() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&make_matroska_with_cue_points_for_tracks(&[
+    let stream = IncrementallyPopulatedStream::create_from_data(&make_matroska_with_cue_points_for_tracks(&[
         vec![1, 2],
         vec![3],
         vec![1],
@@ -612,7 +612,7 @@ fn reader_rejects_a_zero_timestamp_scale() {
     finish_ebml_master(&mut data, cluster);
     finish_ebml_master(&mut data, segment);
 
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&data);
+    let stream = IncrementallyPopulatedStream::create_from_data(&data);
     let reader_or_error = reader_from_stream(&stream);
     assert!(reader_or_error.is_err());
     assert_eq!(
@@ -823,7 +823,7 @@ fn streamer_read_float() {
 #[test]
 fn master_elements_containing_crc32() {
     let stream =
-        IncrementallyPopulatedStream::create_from_buffer(&read_test_file("./master_elements_containing_crc32.mkv"));
+        IncrementallyPopulatedStream::create_from_data(&read_test_file("./master_elements_containing_crc32.mkv"));
     let matroska_reader = reader_from_stream(&stream).unwrap();
     let video_track = first_track_number_of_type(&matroska_reader, TrackType::Video);
     assert_eq!(video_track, 1);
@@ -839,7 +839,7 @@ fn master_elements_containing_crc32() {
 
 #[test]
 fn seek_in_multi_frame_blocks() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&read_test_file("./test-webm-xiph-lacing.mka"));
+    let stream = IncrementallyPopulatedStream::create_from_data(&read_test_file("./test-webm-xiph-lacing.mka"));
     let demuxer = create_demuxer(&stream).unwrap();
     let optional_track = demuxer.get_preferred_track_for_type(MediaTrackType::Audio).unwrap();
     assert!(optional_track.is_some());
@@ -868,7 +868,7 @@ fn seek_in_multi_frame_blocks() {
 
 #[test]
 fn block_group() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&read_test_file("./test-matroska-block-group.mkv"));
+    let stream = IncrementallyPopulatedStream::create_from_data(&read_test_file("./test-matroska-block-group.mkv"));
     let matroska_reader = reader_from_stream(&stream).unwrap();
     let video_track = first_track_number_of_type(&matroska_reader, TrackType::Video);
     assert_eq!(video_track, 1);
@@ -888,7 +888,7 @@ fn block_group() {
 #[test]
 fn fixed_size_lacing() {
     let stream =
-        IncrementallyPopulatedStream::create_from_buffer(&read_test_file("./test-matroska-fixed-size-lacing.mkv"));
+        IncrementallyPopulatedStream::create_from_data(&read_test_file("./test-matroska-fixed-size-lacing.mkv"));
     let matroska_reader = reader_from_stream(&stream).unwrap();
     let video_track = first_track_number_of_type(&matroska_reader, TrackType::Video);
     assert_eq!(video_track, 1);
@@ -930,7 +930,7 @@ fn fixed_size_lacing() {
 
 #[test]
 fn fixed_size_lacing_invalid() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&read_test_file(
+    let stream = IncrementallyPopulatedStream::create_from_data(&read_test_file(
         "./test-matroska-fixed-size-lacing-invalid.mkv",
     ));
     let matroska_reader = reader_from_stream(&stream).unwrap();
@@ -948,7 +948,7 @@ fn fixed_size_lacing_invalid() {
 
 #[test]
 fn ebml_lacing() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&read_test_file("./test-matroska-ebml-lacing.mkv"));
+    let stream = IncrementallyPopulatedStream::create_from_data(&read_test_file("./test-matroska-ebml-lacing.mkv"));
     let matroska_reader = reader_from_stream(&stream).unwrap();
     let video_track = first_track_number_of_type(&matroska_reader, TrackType::Video);
     assert_eq!(video_track, 1);
@@ -1001,7 +1001,7 @@ fn seeking() {
     ];
 
     for test_file in test_files {
-        let stream = IncrementallyPopulatedStream::create_from_buffer(&read_test_file(test_file));
+        let stream = IncrementallyPopulatedStream::create_from_data(&read_test_file(test_file));
         let matroska_reader = reader_from_stream(&stream).unwrap();
         let video_track = first_track_number_of_type(&matroska_reader, TrackType::Video);
         assert_eq!(video_track, 1);
@@ -1062,7 +1062,7 @@ fn seeking() {
 #[test]
 fn keeps_its_position_while_reading_the_targets_keyframe_without_cues() {
     let stream =
-        IncrementallyPopulatedStream::create_from_buffer(&read_test_file("./test-matroska-seeking-without-cues.mkv"));
+        IncrementallyPopulatedStream::create_from_data(&read_test_file("./test-matroska-seeking-without-cues.mkv"));
     let demuxer = create_demuxer(&stream).unwrap();
     let track = demuxer
         .get_preferred_track_for_type(MediaTrackType::Video)
@@ -1086,7 +1086,7 @@ fn keeps_its_position_while_reading_the_targets_keyframe_without_cues() {
 
 #[test]
 fn opus_frame_duration() {
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&read_test_file("./vp9_in_webm.webm"));
+    let stream = IncrementallyPopulatedStream::create_from_data(&read_test_file("./vp9_in_webm.webm"));
     let matroska_reader = reader_from_stream(&stream).unwrap();
 
     let audio_track = first_track_number_of_type(&matroska_reader, TrackType::Audio);
@@ -1122,7 +1122,7 @@ fn create_incremental_demuxer(
 fn buffered_time_ranges_full_file() {
     let event_loop = ManuallyPumpedEventLoop::create();
     let file_data = read_test_file("./vp9_in_webm.webm");
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&file_data);
+    let stream = IncrementallyPopulatedStream::create_from_data(&file_data);
     let demuxer = create_demuxer(&stream).unwrap();
 
     // The video track starts later, but data from the first cluster is playable from zero. The audio track ends later.
@@ -1304,7 +1304,7 @@ fn buffered_time_ranges_intersect_tracks() {
     // have data from the first cluster, so both start at zero, and since both reach the end of the stream, the video
     // track does not cut off the audio track that runs longer.
     let file_data = read_test_file("./vp9_in_webm.webm");
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&file_data);
+    let stream = IncrementallyPopulatedStream::create_from_data(&file_data);
     let event_loop = ManuallyPumpedEventLoop::create();
     let demuxer = create_demuxer(&stream).unwrap();
 
@@ -1328,7 +1328,7 @@ fn buffered_time_ranges_evicted_start() {
     // Simulate data eviction by scanning buffered ranges with the full file first,
     // then with a byte range whose start is later (as if the beginning was evicted).
     let file_data = read_test_file("./big_buck_bunny_5s.webm");
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&file_data);
+    let stream = IncrementallyPopulatedStream::create_from_data(&file_data);
     let mut reader = reader_from_stream(&stream).unwrap();
     let mut cursor = stream.create_cursor();
 
@@ -1362,7 +1362,7 @@ fn buffered_time_ranges_evicted_start_appended_end() {
     // Simulate data eviction by calling buffered_time_ranges with an early portion of the file,
     // then again with a new range that does not overlap.
     let file_data = read_test_file("./big_buck_bunny_5s.webm");
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&file_data);
+    let stream = IncrementallyPopulatedStream::create_from_data(&file_data);
     let mut reader = reader_from_stream(&stream).unwrap();
     let mut cursor = stream.create_cursor();
 
@@ -1400,7 +1400,7 @@ fn buffered_time_ranges_evicted_start_appended_end() {
 
 fn track_entry_of_av1_file(with_color_element: WithColorElement) -> Arc<TrackEntry> {
     let data = make_matroska_with_av1_track(with_color_element, None, 1_000_000, None);
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&data);
+    let stream = IncrementallyPopulatedStream::create_from_data(&data);
     let reader = reader_from_stream(&stream).unwrap();
     reader.track_for_track_number(1).unwrap()
 }
@@ -1579,7 +1579,7 @@ fn malformed_block_additions_are_skipped_without_losing_their_block() {
         1_000_000,
         None,
     );
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&data);
+    let stream = IncrementallyPopulatedStream::create_from_data(&data);
     let reader = reader_from_stream(&stream).unwrap();
     let mut cursor = stream.create_cursor();
     let mut iterator = reader.create_sample_iterator(Some(1)).unwrap();
@@ -1607,7 +1607,7 @@ fn block_additional_too_large_to_be_hdr10_plus_is_skipped() {
         1_000_000,
         None,
     );
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&data);
+    let stream = IncrementallyPopulatedStream::create_from_data(&data);
     let reader = reader_from_stream(&stream).unwrap();
     let mut cursor = stream.create_cursor();
     let mut iterator = reader.create_sample_iterator(Some(1)).unwrap();
@@ -1629,7 +1629,7 @@ fn block_additional_overrunning_its_parents_is_skipped_without_reading_into_the_
         1_000_000,
         None,
     );
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&data);
+    let stream = IncrementallyPopulatedStream::create_from_data(&data);
     let reader = reader_from_stream(&stream).unwrap();
     let mut cursor = stream.create_cursor();
     let mut iterator = reader.create_sample_iterator(Some(1)).unwrap();
@@ -1728,7 +1728,7 @@ fn block_timestamps_saturate_when_the_timestamp_scale_overflows_them() {
         append_simple_block(data, 4);
     };
     let data = make_matroska_with_av1_track(WithColorElement::No, Some(&append_cluster_contents), 1u64 << 62, None);
-    let stream = IncrementallyPopulatedStream::create_from_buffer(&data);
+    let stream = IncrementallyPopulatedStream::create_from_data(&data);
     let reader = reader_from_stream(&stream).unwrap();
     let mut cursor = stream.create_cursor();
     let mut iterator = reader.create_sample_iterator(Some(1)).unwrap();
@@ -1743,7 +1743,7 @@ fn block_timestamps_saturate_when_the_timestamp_scale_overflows_them() {
 fn segment_duration_is_truncated_to_nanoseconds_and_ignored_when_nan() {
     let parse_duration = |duration: f64| {
         let data = make_matroska_with_av1_track(WithColorElement::No, None, 1_000_000, Some(duration));
-        let stream = IncrementallyPopulatedStream::create_from_buffer(&data);
+        let stream = IncrementallyPopulatedStream::create_from_data(&data);
         let reader = reader_from_stream(&stream).unwrap();
         reader.duration()
     };
