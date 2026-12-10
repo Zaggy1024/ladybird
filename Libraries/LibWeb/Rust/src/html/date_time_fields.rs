@@ -49,7 +49,6 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_equal_ascii;
-use crate::html::dates::is_leap_year;
 use crate::html::focus::focused_area;
 use crate::html::input_interaction;
 use crate::html::input_interaction::UserInputValue;
@@ -60,6 +59,7 @@ use crate::html::text_control::TEXT_CONTROL_USER_VALIDITY;
 use crate::html::text_control::relevant_value_was_changed;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
+use ak::time::is_leap_year;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
