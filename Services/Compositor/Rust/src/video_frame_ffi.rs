@@ -8,6 +8,7 @@ use crate::rust_panic::abort_on_panic;
 use ak::error::ErrorOr;
 use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
 use ak::time::Duration;
+#[cfg(any(target_os = "macos", windows))]
 use core::ffi::c_void;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libmedia_rust::color::color_metadata::{ColorMetadata, FfiColorMetadata};
