@@ -1,5 +1,182 @@
 # Windows agent notes: what the Rust port changed on Windows without building it
 
+## Next round (2026-12-11): Media Foundation video in Rust (S7a), and two carried checks
+
+Commits, on top of the notes commits (the four `Meta: ... notes ...` commits ending at `2664a422aeb`):
+
+| Commit | Stage | What |
+|---|---|---|
+| `aa56939c790` | S7a | Rust `DecodeCompletionQueue` and `VideoSurfaceCache` (`libmediadecoders_rust::{decode_completion_queue, video_surface_cache}`), beside the C++ ones that the FFmpeg hardware decoders keep using. 3 unit tests (no C++ counterpart exists), which run on every platform. |
+| `c8313b93cd9` | S7a | Port of `WindowsMediaFoundationVideoDecoder` to `libmediadecoders_rust::windows_media_foundation::windows_media_foundation_video_decoder` (both modes), `direct3d12::d3d12_video_device` (the Rust face of the C++ device), `gpu_device_failure`, `platform_features`; C++ `PlatformFeaturesFFI.{h,cpp}` (all platforms) and two C functions in `Direct3D12/D3D12VideoDevice.{h,cpp}`; Rust twins of the C++ tests. Not registered yet. |
+| `7191f71f936` | S7a | Registers the Rust decoder ahead of the C++ one (software: first entry of the MediaServer's platform software decoders; Direct3D 12: in `hardware_video_decoders()` of the Rust crate, which the decoder server hosts before the C++ list). Adds the `#[ignore]` differential checks and the test-only C function `ladybird_media_hardware_video_decoders()`. |
+| `cb2756e2795` | S7a | Deletes the C++ decoder, `WindowsMediaFoundation.{h,cpp}` (only it used them), its two registrations, `TestWindowsMediaFoundationDecode.cpp`, the Media Foundation cases of `TestD3D12Decode.cpp`, the differential checks and `ladybird_media_hardware_video_decoders()`. |
+
+Everything was type-checked for `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu` at each of these commits
+(`cargo check` and `cargo clippy`, `--all-targets`, `-Dwarnings`, plain and with `--cfg cpp_media_libraries`, for
+`libmediadecoders_rust`, `mediaserver_service`, `videodecoderserver_service`, `libmediaclient_rust`: zero
+diagnostics), and `cargo clippy -p libmediadecoders_rust --no-default-features` (the LibWeb copy) for Windows. No
+Windows C++ was compiled. `PlatformFeaturesFFI.cpp`, `DecoderRegistrationsFFI.cpp`, `DecoderRegistrations.cpp` and
+`HardwareVideoDecoders.cpp` compiled on macOS. Pre-existing and not touched: `cargo clippy -p libmediadecoders_rust
+--no-default-features --all-targets` with `--cfg cpp_media_libraries` fails, because `ffi/tests.rs` and
+`ffmpeg_video_decoder/tests/vp9_decode.rs` import `decoder_registrations`, which that feature leaves out.
+
+### Carried from the previous round: check these first
+
+1. Build and run the client crate's Rust test target: `ninja -C Build\release libmediaclient_rust-test`. The crate now
+   depends on `libmediadecoders_rust` (without `platform-decoders`), and link.exe rejects unresolved symbols even in
+   code that is never called (the rule that broke the other `-test` targets before). If it fails to link on a
+   `ladybird_media_ffmpeg_*` or `ladybird_media_video_frame_pool_*` symbol, the test target needs `mediacodecs` among
+   the libraries `link_lagom_libraries` gives it.
+2. Run the WebRTC tests: `python Meta\ladybird.py run test-web -f WebRTC`. Received PCMU/PCMA/Opus now decode through the
+   Rust FFmpeg decoder (`media-element-playback.html` and `audio-loopback.html` fail if that breaks).
+
+### What to build and run, per commit
+
+    python Meta\ladybird.py build
+    ninja -C Build\release libmediadecoders_rust-test mediaserver_service-test
+    ctest --test-dir Build\release -j8 --output-on-failure
+
+By hand, with the C++ libraries (as the `-test` targets do; DLLs on `PATH`):
+
+    set LADYBIRD_BUILD_DIRECTORY=%CD%\Build\release
+    set LADYBIRD_LIBRARY_DIRECTORY=%CD%\Build\release\lib
+    set PATH=%CD%\Build\release\bin;%PATH%
+    cargo test --locked --offline -p libmediadecoders_rust --lib windows_media_foundation_video_decoder -- --nocapture
+    cargo test --locked --offline -p libmediadecoders_rust --lib decode_completion_queue
+
+- At `c8313b93cd9`: the build (new C++: `PlatformFeaturesFFI.cpp`, the two C functions at the end of
+  `D3D12VideoDevice.cpp`), the Rust tests above, and `TestLibMedia` (the C++ twins still exist here, so both sets
+  can be compared). The Rust twins, same names as the C++ cases:
+  `windows_media_foundation::windows_media_foundation_video_decoder::tests::{avc_in_mp4_with_reordered_frames,
+  avc_in_matroska, hevc_10bit, h264_reference_only_frames_are_decoded_but_not_produced,
+  flush_restarts_decoding_from_a_keyframe, hevc_frames_carry_the_high_dynamic_range_metadata_in_their_bitstream,
+  hevc_frames_carry_their_own_hdr10_plus_scene_peaks, hevc_frames_carry_their_own_dolby_vision_scene_peaks}` and
+  `...::tests::d3d12_decode::{h264_frames_are_shared,
+  h264_keeps_decoding_while_the_most_frames_the_budget_allows_are_held,
+  h264_input_given_while_the_most_outputs_wait_is_decoded_once_they_are_taken, h265_10_bit_frames_are_shared,
+  h264_size_change_keeps_reordered_frames, h265_size_change_keeps_reordered_frames,
+  h265_stream_that_shrinks_below_the_texture_size_needs_another_decoder}`. Like the C++ ones, they skip (and print
+  why) when Media Foundation has no decoder for the codec or no Direct3D 12 device can be created. The Direct3D 12
+  ones run over `crate::tests::hardware_decode_test_harness` (a port of the parts of `HardwareDecodeTestHarness.h`
+  that they use). Rust runs tests in parallel threads, unlike the C++ suite: the device and the features are set up
+  once, under a mutex, by the test-only C functions `ladybird_media_d3d12_video_device_create_for_testing()` and
+  `ladybird_media_initialize_video_decoder_server_features_for_testing()`. If the parallel decoders on one device
+  misbehave, run with `-- --test-threads=1` and tell the owner.
+- At `7191f71f936` only (deleted in the next commit), the differential checks. They need the C++ decoder, so build
+  this commit first (`ninja -C Build\release LibMediaCodecs LibCore`), then:
+
+      cargo test --locked --offline -p libmediadecoders_rust --lib windows_media_foundation::differential_check -- --ignored --nocapture
+
+  `cpp_and_rust_media_foundation_software_video_decoders_produce_identical_output` finds the C++ software decoder as
+  the first of `ladybird_media_platform_software_video_decoders()`, and
+  `cpp_and_rust_media_foundation_direct3d12_video_decoders_produce_identical_output` the C++ Direct3D 12 one as the
+  first of `ladybird_media_hardware_video_decoders()` (a test-only C function at this commit), after setting up the
+  features and the device. For every video track of every media file under `Tests/LibMedia` and `Tests/LibWeb` that
+  the C++ decoder's capabilities accept, both decoders run in lockstep through four scenarios (whole stream; flush,
+  then the first 5 samples without end of stream; flush, then from the first keyframe after the middle; flush, then
+  the whole stream with the first 3 samples as `DecodeIntent::Reference`). After every sample and after end of
+  stream, every frame either hands out (waiting while `has_any_decode_in_progress()`) is compared exactly:
+  capabilities, creation result, name, each `receive_coded_data` result category, and per frame the timestamp,
+  duration, size, bit depth, subsampling, color metadata (`{:?}`), alpha type, and in software a hash of the whole
+  pixel buffer, on the device the texture's DXGI format and size and the surface's size and format name. Pixels on
+  the device are not compared (no readback was written). Expect "frames compared" lines for `avc.mp4`,
+  `avc_in_matroska.mkv`, `hevc_10bit.mp4`, the HDR HEVC files, `h264_keyframe_resize.mkv`, `h265_keyframe_resize.mkv`
+  and whichever H.264/HEVC files are under `Tests/LibWeb`. Media Foundation is deterministic for the same input, and the Rust
+  copy reproduces the C++ copy byte for byte (P010 shifted down by 6), so any difference is a porting bug. Fix the
+  Rust decoder (as a `fixup!` of `c8313b93cd9`) until both pass, then go to the tip.
+- At `cb2756e2795`: the build, `TestLibMedia` (`TestD3D12Decode` now has only its D3D12VA cases), the Rust tests,
+  `mediaserver_service-test` (the MediaServer's platform software decoders are now the Rust decoder followed by the
+  empty C++ set), and `python Meta\ladybird.py run test-web -f media` and `-f video`.
+
+### What to check by hand
+
+- H.264 and HEVC play in software in the MediaServer (hardware decoding off, or no GPU), and the debug info names
+  "Media Foundation"; on the GPU through the decoder server, "Media Foundation (Direct3D 12)".
+- HDR HEVC (`Tests/LibMedia/hevc_hdr_metadata_in_sei.mp4`, the HDR10+ and Dolby Vision files) keeps its metadata in both
+  modes: the Rust decoder takes it from `VideoBitstreamAnalysis` when it reads the frame itself, and from the metadata
+  the client sends (`receive_analyzed_coded_data`) in the decoder server.
+- Handle counts of ladybird-video and the MediaServer stay flat over long H.264/HEVC playback on the GPU. Each shared
+  texture's NT handle is created once per texture (cached in `VideoSurfaceCache` until the format changes or a
+  flush) and closed when the last `VideoSurface` holding it drops; the event handle is closed with the decoder.
+- Fallback: with no Direct3D 12 device (no `--gpu-device`, or creation failed), `capabilities(..., Direct3D12)` answers
+  none and the decoder server falls through to D3D12VA/software; a stream that shrinks below 144 pixels on the GPU
+  ends with `NotImplemented` and the next decoder takes over.
+- The in-box H.264 decoder does not stall when 8 frames are held (the budget) and 4 more wait.
+
+### `windows`-crate calls whose shape differs from the C++ call (checked against `windows-0.62.2`)
+
+Features added to `libmediadecoders_rust` (`Cargo.lock` unchanged: same crate, same version): `Win32_Graphics_Direct3D12`,
+`Win32_Graphics_Dxgi_Common`, `Win32_Security` (the attribute parameters of `CreateEventW` and `CreateSharedHandle`
+are behind it), `Win32_System_Threading`.
+
+1. `MFSetAttributeSize`/`MFGetAttributeSize` are inline helpers of `mfapi.h`, not in the crate: the Rust calls
+   `SetUINT64`/`GetUINT64(&MF_MT_FRAME_SIZE)` with `(width << 32) | height`, which is what the helpers do.
+2. `MFCreateDXGIDeviceManager(&mut u32, &mut Option<IMFDXGIDeviceManager>) -> Result<()>`; a success without a manager
+   is treated as the failure.
+3. `IMFDXGIDeviceManager::ResetDevice(device.device(), token)`: the `&ID3D12Device` goes as `Param<IUnknown>`.
+4. `ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, device_manager.as_raw() as usize)`: the raw interface pointer, as the
+   C++ `reinterpret_cast<ULONG_PTR>(&device_manager)`; no reference is transferred by the call itself.
+5. `IMFDXGIBuffer::GetUnknown(&MF_D3D12_SYNCHRONIZATION_OBJECT, &IMFD3D12SynchronizationObjectCommands::IID, &mut raw)`
+   and `GetResource(&ID3D12Resource::IID, &mut raw)`, then `from_raw` (takes the reference, like `IID_PPV_ARGS` into a
+   `ComPtr`). A null pointer with success is treated as the failure (C++ did not check).
+6. `GetSubresourceIndex() -> Result<u32>`, compared with `Ok(0)`.
+7. `CreateEventW(None, false, false, PCWSTR::null()) -> Result<HANDLE>`, also checked with `is_invalid()`; the handle is
+   owned by a `ReadyEvent` that `CloseHandle`s it on drop (C++ `~Transform`). `WaitForSingleObject(event, INFINITE)`
+   returns a `WAIT_EVENT` compared with `WAIT_OBJECT_0`.
+8. `GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, &mut [u8; size_of::<MFVideoArea>()], None)`, then `read_unaligned` into an
+   `MFVideoArea` (C++ passed the struct's bytes).
+9. `buffer.cast::<IMF2DBuffer>()` (QueryInterface, as `buffer.As`), `Lock2D(&mut *mut u8, &mut i32)`, `Unlock2D()`,
+   `Lock(&mut p, None, Some(&mut length))`, `Unlock()` in a `ScopeGuard`.
+10. `GetSampleTime()`/`GetSampleDuration()` return `Result<i64>`; `unwrap_or(0)` matches the C++ locals that were 0
+    before the unchecked calls. `GetGUID(&MF_MT_SUBTYPE)` falls back to `GUID::zeroed()` (C++ `GUID_NULL`).
+11. `ID3D12Device::CreateSharedHandle(texture, None, GENERIC_ALL.0, PCWSTR::null()) -> Result<HANDLE>`; the handle is
+    adopted into an `OwnedHandle` inside the `libipc_rust::wire::File` of the Rust `VideoSurface` (C++
+    `Core::Handle::adopt`). An error is formatted with the crate's `Display` ("message (0x...)") instead of
+    `Error::from_windows_error`.
+12. `GetDeviceRemovedReason` is called through the vtable to get the raw `HRESULT`, compared with `S_OK` as the C++ does
+    (the crate's wrapper returns `Ok` for every non-negative `HRESULT`).
+13. The process's device is borrowed with `ID3D12Device::from_raw_borrowed` from the pointer that
+    `ladybird_media_d3d12_video_device()` lends (no AddRef/Release); the C++ device is never destroyed.
+14. `ProcessInput(0, &sample, 0)` with an AddRef'd clone of the pending sample (the C++ copied the `ComPtr` too). The
+    completion thread clones each `DecodedOutput` (one AddRef/Release of the `IMFSample` per frame) where the C++
+    moved it out of the queue entry.
+15. Surface ids: `RandomState::new().hash_one(texture pointer)` where the C++ used `get_random<u64>()`.
+16. As in the audio decoder (item 10 of section 1 below): every failing `HRESULT` goes through
+    `windows_result::Error::from`, which calls `GetErrorInfo()`, including the expected `MF_E_NOTACCEPTING` and
+    `MF_E_TRANSFORM_NEED_MORE_INPUT`.
+
+### Deviations from 1:1 (by design)
+
+- `D3D12VideoDevice::the()` is checked (`if let Some`) where the C++ dereferenced it unconditionally: in
+  `wait_until_decoded`, `give_pending_input_to_transform`, `collect_available_outputs` (only end-process checks),
+  `create_device_manager` and the export in `share_output_texture` (an error). In Direct3D 12 mode the device exists.
+- `OutputFormat::subtype` is left out (the C++ wrote it and never read it).
+- The decoder holds a `VideoBitstreamAnalysis`: `receive_coded_data` reads the frame's metadata itself and
+  `receive_analyzed_coded_data` takes the sender's, like the other Rust decoders; `flush` forgets the stream.
+- `Transform` is built once the `IMFTransform` exists; the event is created first and moved into it.
+- The pixel copy asserts that each destination line is inside its plane, and the layout inside the slot; the C++
+  used unchecked pointers into a span it had sliced (which `VERIFY`s).
+- Capabilities are memoized in one `LazyLock<Mutex<HashMap<CodecID, bool>>>` (`SUPPORT_BY_CODEC`, on the linter's
+  allow-list); the C++ had a function-local mutex and map keyed by `u32`.
+- The Rust `DecodeCompletionQueue::start` moves the completer into the thread instead of storing it.
+
+### Where I was unsure
+
+- Whether the in-box decoders hand out `IMF2DBuffer`s with a positive pitch (else "Bottom-up ... not supported", as
+  in C++), and whether `MFT_OUTPUT_STREAM_PROVIDES_SAMPLES` holds for the D3D12 transform (the shared helpers decide).
+- Thread use: the transform is created and fed on the producer's (MediaServer) or the decoder server's decode
+  thread, and the completion thread waits on `IMFSample`s it is handed, all in the MTA that `CoIncrementMTAUsage`
+  keeps (same as the C++). The decoder is `unsafe impl Send`, not `Sync`.
+- `LibMediaCodecs` still links `mfplat mfuuid` and delay-loads `ole32.dll` although no C++ in it calls Media
+  Foundation or COM any more; left alone. Remove them if the build is happy without.
+- The comment "Media Foundation decodes H.264 and HEVC on the GPU, and FFmpeg decodes VP9 and AV1 there." stays above
+  the C++ hardware list in `HardwareVideoDecoders.cpp`, which now holds only D3D12VA; the Media Foundation entry is in
+  the Rust list.
+- The C++ set of platform software decoders (`DecoderRegistrations.{h,cpp}`, `ladybird_media_platform_software_video_decoders`
+  and the MediaServer's `decoders::ffi::platform_software_video_decoders`) is now empty everywhere and could go, as
+  the audio set did in `c2c0a02c7f7`; not done.
+
+
 Branch `libmedia-rust-port`. Range: `3945870415d..06fde7f9e74` (29 commits). Everything below was written on a Mac and
 only type-checked for `x86_64-pc-windows-msvc` (`cargo check` and `cargo clippy`, plain and with
 `--cfg cpp_media_libraries`, `-Dwarnings`, `--all-targets`, for `libmediadecoders_rust`, `mediaserver_service`,

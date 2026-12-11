@@ -1,5 +1,23 @@
 # Linux agent notes: what the Rust port changed on Linux without building it
 
+## Next round (2026-12-11): what the Media Foundation video port (S7a) changes on Linux
+
+Commits `aa56939c790`..`cb2756e2795` (four, on top of the notes commits ending at `2664a422aeb`) port the Windows Media
+Foundation video decoder; S7b/S8 (FFmpeg hardware decoders over a C++ shim) were not started, so VAAPI and Vulkan are
+unchanged. Type-checked for `x86_64-unknown-linux-gnu` at each commit (`cargo check`/`cargo clippy`, `--all-targets`,
+`-Dwarnings`, plain and with `--cfg cpp_media_libraries`, for `libmediadecoders_rust`, `mediaserver_service`,
+`videodecoderserver_service`, `libmediaclient_rust`: zero diagnostics). What Linux compiles of it:
+
+| Commit | File | What changed | Verify |
+|---|---|---|---|
+| `aa56939c790` | `Libraries/LibMediaCodecs/Rust/src/{decode_completion_queue.rs,decode_completion_queue/tests.rs,video_surface_cache.rs}` | Rust ports of `DecodeCompletionQueue` and `VideoSurfaceCache`, behind `platform-decoders`, unused on Linux for now (the C++ hardware decoders keep the C++ ones). | `cargo test -p libmediadecoders_rust --lib decode_completion_queue` (3 tests; passed on macOS). |
+| `c8313b93cd9` | `Libraries/LibMediaCodecs/PlatformFeaturesFFI.{h,cpp}`, `CMakeLists.txt` | New on every platform: `ladybird_media_process_feature_is_enabled(Feature)` and a test-only feature setup, with a `static_assert` of every `PlatformFeatures::Feature` value (Rust mirror: `platform_features.rs`, compiled only on Windows for now). | Compiles with GCC and Clang (compiled on macOS with Apple Clang). |
+| `7191f71f936` | `Services/MediaServer/Rust/src/decoders/decoder_registrations.rs` | `platform_software_video_decoders()` is now a `OnceLock` of the Rust platform software decoders (none on Linux) followed by the C++ set (empty on Linux). | `mediaserver_service-test` (`there_are_no_platform_software_video_decoders` tests the C++ set). |
+| `7191f71f936`, `cb2756e2795` | `Libraries/LibMediaCodecs/DecoderRegistrationsFFI.{h,cpp}` | A test-only `ladybird_media_hardware_video_decoders()` exists at `7191f71f936` only. | Compiles. |
+
+Nothing to check by hand on Linux beyond the usual media tests (`./Meta/ladybird.py run test-web -f media`).
+
+
 Branch `libmedia-rust-port`. Range: `3945870415d..06fde7f9e74` (29 commits). Written on a Mac: the Linux-only code
 below was only type-checked for `x86_64-unknown-linux-gnu` (`cargo check` and `cargo clippy`, plain and with
 `--cfg cpp_media_libraries`, `-Dwarnings`, `--all-targets`, for `libmediadecoders_rust`, `mediaserver_service`,
