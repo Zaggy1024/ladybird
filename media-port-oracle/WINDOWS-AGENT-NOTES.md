@@ -1,15 +1,132 @@
 # Windows agent notes: what the Rust port changed on Windows without building it
 
-## Next round (2026-12-11): Media Foundation video in Rust (S7a), and two carried checks
+## Next round (2026-12-11, later): the FFmpeg hardware decoder shim and D3D12VA in Rust (S7b)
 
-Commits, on top of the notes commits (the four `Meta: ... notes ...` commits ending at `2664a422aeb`):
+Commits on top of `22ea7a5d97e` (the earlier notes commit). The two `fixup!` commits are not autosquashed; leave them
+for the owner's autosquash.
 
 | Commit | Stage | What |
 |---|---|---|
-| `aa56939c790` | S7a | Rust `DecodeCompletionQueue` and `VideoSurfaceCache` (`libmediadecoders_rust::{decode_completion_queue, video_surface_cache}`), beside the C++ ones that the FFmpeg hardware decoders keep using. 3 unit tests (no C++ counterpart exists), which run on every platform. |
-| `c8313b93cd9` | S7a | Port of `WindowsMediaFoundationVideoDecoder` to `libmediadecoders_rust::windows_media_foundation::windows_media_foundation_video_decoder` (both modes), `direct3d12::d3d12_video_device` (the Rust face of the C++ device), `gpu_device_failure`, `platform_features`; C++ `PlatformFeaturesFFI.{h,cpp}` (all platforms) and two C functions in `Direct3D12/D3D12VideoDevice.{h,cpp}`; Rust twins of the C++ tests. Not registered yet. |
-| `7191f71f936` | S7a | Registers the Rust decoder ahead of the C++ one (software: first entry of the MediaServer's platform software decoders; Direct3D 12: in `hardware_video_decoders()` of the Rust crate, which the decoder server hosts before the C++ list). Adds the `#[ignore]` differential checks and the test-only C function `ladybird_media_hardware_video_decoders()`. |
-| `cb2756e2795` | S7a | Deletes the C++ decoder, `WindowsMediaFoundation.{h,cpp}` (only it used them), its two registrations, `TestWindowsMediaFoundationDecode.cpp`, the Media Foundation cases of `TestD3D12Decode.cpp`, the differential checks and `ladybird_media_hardware_video_decoders()`. |
+| `cd60a981f10` | Task 0a | `fixup!` of "LibCore: Add event loop handles and AnonymousBuffer to the Rust crate": allow-list entry for `event_loop_handle.rs:CURRENT_THREAD` in `Meta/Linters/check_rust_process_wide_state.py`. No code change. |
+| `5667014abc8` | Task 0b | `fixup!` of "LibWeb+LibMediaClient: Export the Rust FFmpeg audio decoder to C++": `ffi/tests.rs` and `ffmpeg_video_decoder/tests/vp9_decode.rs` are gated on `platform-decoders`, so `cargo clippy -p libmediadecoders_rust --no-default-features --all-targets --cfg cpp_media_libraries` compiles. |
+| `419ea167826` | S7b | C++: `FFmpeg/FFmpegHardwareDecoderShim.{h,cpp}` (the C interface), `FFmpeg/FFmpegHardwareDecoderSession.{h,cpp}` (the FFmpeg-facing half of `FFmpegHardwareVideoDecoder`, in `FFMPEG_ABI_NAMESPACE`), and a D3D12VA session + backend added to `FFmpeg/FFmpegD3D12VAVideoDecoder.cpp` beside the C++ decoder. Both new .cpp files are in the `WIN32` source list only. |
+| `167f1884a04` | S7b | Rust: `ffmpeg/ffmpeg_hardware_decoder_shim.rs` (bindings), `ffmpeg/ffmpeg_hardware_video_decoder.rs` (1:1 port of the decoder logic), `ffmpeg/ffmpeg_d3d12va_video_decoder.rs` (policy) with `ffmpeg_d3d12va_video_decoder/tests.rs` (twins of the 8 D3D12VA cases of `TestD3D12Decode`), two helpers added to `tests/hardware_decode_test_harness.rs`. Not registered. |
+| `6a2a8de1e76` | S7b | Registers the Rust D3D12VA decoder in `hardware_video_decoders()` after the Rust Media Foundation one (the decoder server hosts the Rust list before the C++ list, so it comes before the C++ D3D12VA decoder, which stays registered). Adds the `#[ignore]` differential check and the test-only `ladybird_media_hardware_video_decoders()` again. |
+| `a758250b288` | S7b | Deletes the C++ D3D12VA decoder class, `FFmpegD3D12VAVideoDecoder::{capabilities,try_create}`, its registration (the Windows branch of `HardwareVideoDecoders.cpp` is gone; LibMediaCodecs registers no hardware decoder on Windows), `Tests/LibMedia/TestD3D12Decode.cpp` (only D3D12VA cases were left), the differential check and the test-only C function. The session stays in `FFmpegD3D12VAVideoDecoder.cpp`. |
+
+Type-checked for `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu` at each commit that changes Rust
+(`cargo check`/`cargo clippy`, `--all-targets`, `-Dwarnings`, plain and with `--cfg cpp_media_libraries`, for
+`libmediadecoders_rust`, `mediaserver_service`, `videodecoderserver_service`, `libmediaclient_rust`, `libcore_rust`, and
+`-p libmediadecoders_rust --no-default-features`): zero diagnostics. No Windows C++ was compiled. The generic C++
+(`FFmpegHardwareDecoderShim.cpp`, and `FFmpegHardwareDecoderSession.cpp` with `-DUSE_VULKAN_DMABUF_IMAGES` to pass its
+guard) was syntax-checked on macOS with the build's warning flags against the bundled FFmpeg 7.x headers;
+`FFmpegD3D12VAVideoDecoder.cpp` only by reading it against `libavutil/hwcontext_d3d12va.h` (same fields the C++ decoder
+used: `AVD3D12VAFrame::{texture, subresource_index, sync_ctx.fence, sync_ctx.fence_value}`,
+`AVD3D12VAFramesContext::heap_flags`, `AVD3D12VADeviceContext::{device, video_device}`).
+
+### What to build and run, per commit
+
+    python Meta\ladybird.py build
+    ninja -C Build\release libmediadecoders_rust-test
+    set LADYBIRD_BUILD_DIRECTORY=%CD%\Build\release
+    set LADYBIRD_LIBRARY_DIRECTORY=%CD%\Build\release\lib
+    set PATH=%CD%\Build\release\bin;%PATH%
+
+- At `419ea167826`: the build (new C++ only; nothing calls it yet). Watch for: the `static_assert`s in
+  `FFmpegHardwareDecoderShim.cpp` (struct sizes 24/24/24/16), `1uz` in `failure()`, designated initializers, and
+  `FFmpegHardwareDecoderSession.h` being included by `FFmpegD3D12VAVideoDecoder.cpp` (it pulls in
+  `FFmpegDecoderShim.h`, hence `LibAudio/ChannelMap.h`).
+- At `167f1884a04`: `TestLibMedia` (the C++ `TestD3D12Decode` still exists, compare it with the Rust twins), and
+
+      cargo test --locked --offline -p libmediadecoders_rust --lib ffmpeg_d3d12va_video_decoder -- --nocapture
+
+  Twins, same names: `ffmpeg::ffmpeg_d3d12va_video_decoder::tests::{vp9_frames_are_shared, av1_frames_are_shared,
+  vp9_frames_of_odd_size_are_shared, av1_frames_of_odd_size_are_shared,
+  vp9_keyframe_size_change_continues_in_a_new_codec_context, vp9_inter_frame_size_change_needs_another_decoder,
+  av1_sequence_with_larger_frames_continues_in_a_new_codec_context,
+  frames_carry_the_high_dynamic_range_metadata_in_their_bitstream}`. They skip (printing why) exactly where the C++ ones
+  did: no device, a codec the features or FFmpeg or the driver refuse (`NotImplemented` before the first frame), or a
+  driver that cannot export. Their factory also calls `load_bundled_ffmpeg()` (the C++ suite loads it in
+  `LoadBundledFFmpeg.cpp`). If parallel test threads on one device misbehave, rerun with `-- --test-threads=1` and tell
+  the owner.
+- At `6a2a8de1e76` only (gone in the next commit), the differential check. Build this commit first
+  (`ninja -C Build\release LibMediaCodecs LibCore`), then:
+
+      cargo test --locked --offline -p libmediadecoders_rust --lib ffmpeg_d3d12va_video_decoder::differential_check -- --ignored --nocapture
+
+  `cpp_and_rust_d3d12va_video_decoders_produce_identical_output` takes the C++ decoder as the first of
+  `ladybird_media_hardware_video_decoders()` (on Windows that list is only D3D12VA), sets up the features and the
+  device, and runs both decoders in lockstep over every video track under `Tests/LibMedia` and `Tests/LibWeb` that the
+  C++ capabilities accept, in the four scenarios of the Media Foundation check (whole stream; flush, then the first 5
+  samples without end of stream; flush, then from the first keyframe after the middle; flush, then the whole stream with
+  the first 3 samples as `Reference`). It compares capabilities, creation result, name, each `receive_coded_data`
+  category, and per frame timestamp, duration, size, bit depth, subsampling, color metadata, alpha type, texture DXGI
+  format and size, surface size and format name. Expect "frames compared" lines for the VP9 and AV1 files
+  (`vp9_in_webm.webm`, `av1_in_webm.webm`, the odd-size, resize and HDR files). Pixels are not compared. Any difference
+  is a porting bug: fix the Rust (as a `fixup!` of `167f1884a04`) or the session (as a `fixup!` of `419ea167826`).
+- At `a758250b288` (and the tip): the build, `TestLibMedia` (no Windows hardware cases left in it),
+  `libmediadecoders_rust-test`, `python Meta\ladybird.py run test-web -f media` and `-f video`.
+
+### What to check by hand
+
+- VP9 and AV1 play on the GPU through the decoder server, and the debug info names "D3D12VA (FFmpeg VP9, bundled)" /
+  "D3D12VA (FFmpeg AV1, bundled)"; H.264/HEVC still go to "Media Foundation (Direct3D 12)".
+- HDR AV1 (`Tests/LibMedia/av1_hdr_metadata_in_webm.webm`) keeps its mastering display and light levels: the Rust decoder
+  reads them from the bitstream when it is given plain frames, and takes the client's metadata
+  (`receive_analyzed_coded_data`) in the decoder server.
+- A stream that changes size on a keyframe (VP9 resize, an AV1 quality switch to a larger sequence) continues in a new
+  codec context without a visible glitch beyond the switch; a size change on an inter frame makes the decoder answer
+  `NotImplemented` and the next decoder (software) takes over.
+- Handle counts of ladybird-video stay flat over long VP9/AV1 playback. Each texture's NT handle is created once per
+  texture of a frames context (in the Rust `VideoSurfaceCache`, cleared when the frames context changes) and closed when
+  the last Rust `VideoSurface` holding it drops. The `AVFrame` of each frame handed out is freed (through
+  `ladybird_media_ffmpeg_hardware_frame_release`) when the frame's storage is released, on whichever thread does that.
+- Fallback without a device: `capabilities` answers none; the C++ session would `VERIFY` on a missing device, but
+  `try_create` checks capabilities (and so the device) first.
+- With the sandbox on: nothing new is opened after startup; the device context is still made lazily on first use, as
+  before.
+
+### Shape of the shim (for review)
+
+Session functions on the caller's thread: `send_packet`, `send_end_of_stream`, `receive_frame` (frame held until
+`discard_received_frame` or `take_received_frame`), `codec_context_must_be_replaced`, `pixel_format_error`,
+`create_replacement_codec_context`, `replace_codec_context`, `flush`. On the completion thread: `complete_frame` (D3D12VA:
+subresource check, `SetEventOnCompletion(value, nullptr)`, `end_process_if_removed`, returns size, bit depth and the
+texture pointer as surface key), `use_frames_context_of` (the frames-context reference that `cached_surface_for_frame`
+kept), `export_frame` (D3D12VA: the texture pointer, which Rust shares through its own `D3D12VideoDevice::share_texture`).
+Failures carry a `kmalloc`ed description that Rust frees through `ladybird_media_ffmpeg_hardware_result_release` (the
+Rust `FFmpegHardwareResult` does it on drop).
+
+### Where I was unsure
+
+- The replacement protocol is split into `send_end_of_stream` + receiving in Rust, `create_replacement_codec_context`,
+  waiting in Rust until no decode is in progress, `replace_codec_context`; same order as `replace_codec_context()` in C++.
+  The old and the new context briefly coexist, as in C++.
+- `use_frames_context_of` takes the new frames-context reference before Rust clears its surface cache; C++ cleared the
+  cache first. The cached surfaces do not depend on the frames context, so this should not matter.
+- The session object is used from two threads (caller and completion), with the same member split as the C++ decoder
+  had; `FFmpegHardwareCompletionSide` is the Rust face for the completion thread and holds a raw pointer, valid because
+  the decoder stops the completion thread before dropping the session.
+- `FFmpegHardwareVideoDecoder.{h,cpp}` are still compiled on Windows. The class has no Windows user any more, but the
+  helpers in it (`hardware_capable_decoder`, `frames_context_of`, `bit_depth_of`, `shared_device_context`) are used by the
+  session; they move when the class is deleted after VAAPI and Vulkan. `HardwareDecodeTestHarness.h`'s Windows branch
+  has no user either; left for that deletion.
+- The C++ `MAX_FRAMES_DECODING` (2) of D3D12VA lives in the session (`maximum_frames_decoding`), not in Rust.
+- Surface ids of shared textures are a hash of the texture pointer (as in the Rust Media Foundation decoder) where C++
+  used `get_random<u64>()`.
+- The Rust decoder's `flush` also calls `bitstream_analysis.forget_stream()`, like the other Rust decoders.
+- `LibMediaCodecs` still links `mfplat mfuuid` and delay-loads `ole32.dll` (see the previous round); not touched.
+
+## Next round (2026-12-11): Media Foundation video in Rust (S7a), and two carried checks
+
+Commits, on top of the notes commits (the four `Meta: ... notes ...` commits ending at `a924f389e2d`):
+
+| Commit | Stage | What |
+|---|---|---|
+| `a05ca37730a` | S7a | Rust `DecodeCompletionQueue` and `VideoSurfaceCache` (`libmediadecoders_rust::{decode_completion_queue, video_surface_cache}`), beside the C++ ones that the FFmpeg hardware decoders keep using. 3 unit tests (no C++ counterpart exists), which run on every platform. |
+| `2df859dae52` | S7a | Port of `WindowsMediaFoundationVideoDecoder` to `libmediadecoders_rust::windows_media_foundation::windows_media_foundation_video_decoder` (both modes), `direct3d12::d3d12_video_device` (the Rust face of the C++ device), `gpu_device_failure`, `platform_features`; C++ `PlatformFeaturesFFI.{h,cpp}` (all platforms) and two C functions in `Direct3D12/D3D12VideoDevice.{h,cpp}`; Rust twins of the C++ tests. Not registered yet. |
+| `a44641cd0f6` | S7a | Registers the Rust decoder ahead of the C++ one (software: first entry of the MediaServer's platform software decoders; Direct3D 12: in `hardware_video_decoders()` of the Rust crate, which the decoder server hosts before the C++ list). Adds the `#[ignore]` differential checks and the test-only C function `ladybird_media_hardware_video_decoders()`. |
+| `6628050ac02` | S7a | Deletes the C++ decoder, `WindowsMediaFoundation.{h,cpp}` (only it used them), its two registrations, `TestWindowsMediaFoundationDecode.cpp`, the Media Foundation cases of `TestD3D12Decode.cpp`, the differential checks and `ladybird_media_hardware_video_decoders()`. |
 
 Everything was type-checked for `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu` at each of these commits
 (`cargo check` and `cargo clippy`, `--all-targets`, `-Dwarnings`, plain and with `--cfg cpp_media_libraries`, for
@@ -44,7 +161,7 @@ By hand, with the C++ libraries (as the `-test` targets do; DLLs on `PATH`):
     cargo test --locked --offline -p libmediadecoders_rust --lib windows_media_foundation_video_decoder -- --nocapture
     cargo test --locked --offline -p libmediadecoders_rust --lib decode_completion_queue
 
-- At `c8313b93cd9`: the build (new C++: `PlatformFeaturesFFI.cpp`, the two C functions at the end of
+- At `2df859dae52`: the build (new C++: `PlatformFeaturesFFI.cpp`, the two C functions at the end of
   `D3D12VideoDevice.cpp`), the Rust tests above, and `TestLibMedia` (the C++ twins still exist here, so both sets
   can be compared). The Rust twins, same names as the C++ cases:
   `windows_media_foundation::windows_media_foundation_video_decoder::tests::{avc_in_mp4_with_reordered_frames,
@@ -62,7 +179,7 @@ By hand, with the C++ libraries (as the `-test` targets do; DLLs on `PATH`):
   once, under a mutex, by the test-only C functions `ladybird_media_d3d12_video_device_create_for_testing()` and
   `ladybird_media_initialize_video_decoder_server_features_for_testing()`. If the parallel decoders on one device
   misbehave, run with `-- --test-threads=1` and tell the owner.
-- At `7191f71f936` only (deleted in the next commit), the differential checks. They need the C++ decoder, so build
+- At `a44641cd0f6` only (deleted in the next commit), the differential checks. They need the C++ decoder, so build
   this commit first (`ninja -C Build\release LibMediaCodecs LibCore`), then:
 
       cargo test --locked --offline -p libmediadecoders_rust --lib windows_media_foundation::differential_check -- --ignored --nocapture
@@ -83,8 +200,8 @@ By hand, with the C++ libraries (as the `-test` targets do; DLLs on `PATH`):
   `avc_in_matroska.mkv`, `hevc_10bit.mp4`, the HDR HEVC files, `h264_keyframe_resize.mkv`, `h265_keyframe_resize.mkv`
   and whichever H.264/HEVC files are under `Tests/LibWeb`. Media Foundation is deterministic for the same input, and the Rust
   copy reproduces the C++ copy byte for byte (P010 shifted down by 6), so any difference is a porting bug. Fix the
-  Rust decoder (as a `fixup!` of `c8313b93cd9`) until both pass, then go to the tip.
-- At `cb2756e2795`: the build, `TestLibMedia` (`TestD3D12Decode` now has only its D3D12VA cases), the Rust tests,
+  Rust decoder (as a `fixup!` of `2df859dae52`) until both pass, then go to the tip.
+- At `6628050ac02`: the build, `TestLibMedia` (`TestD3D12Decode` now has only its D3D12VA cases), the Rust tests,
   `mediaserver_service-test` (the MediaServer's platform software decoders are now the Rust decoder followed by the
   empty C++ set), and `python Meta\ladybird.py run test-web -f media` and `-f video`.
 
@@ -174,10 +291,10 @@ are behind it), `Win32_System_Threading`.
   the Rust list.
 - The C++ set of platform software decoders (`DecoderRegistrations.{h,cpp}`, `ladybird_media_platform_software_video_decoders`
   and the MediaServer's `decoders::ffi::platform_software_video_decoders`) is now empty everywhere and could go, as
-  the audio set did in `c2c0a02c7f7`; not done.
+  the audio set did in `60da89e4f80`; not done.
 
 
-Branch `libmedia-rust-port`. Range: `3945870415d..06fde7f9e74` (29 commits). Everything below was written on a Mac and
+Branch `libmedia-rust-port`. Range: `111ec7858ce..db1a12fe6dd` (29 commits). Everything below was written on a Mac and
 only type-checked for `x86_64-pc-windows-msvc` (`cargo check` and `cargo clippy`, plain and with
 `--cfg cpp_media_libraries`, `-Dwarnings`, `--all-targets`, for `libmediadecoders_rust`, `mediaserver_service`,
 `videodecoderserver_service`: zero errors). No C++ in the range was compiled for Windows, nothing was linked or run.
@@ -185,15 +302,15 @@ only type-checked for `x86_64-pc-windows-msvc` (`cargo check` and `cargo clippy`
 Do not rewrite these commits; add fixes on top (or as `fixup!` commits of the commit at fault, if the owner prefers).
 
 Follow-ups on top, also only type-checked for Windows (same `cargo check`/`cargo clippy` matrix, now also for
-`libipc_rust` and `libaudio_rust`, zero errors, no `-A` of any lint): `c2c0a02c7f7` removes the C++ audio decoder
-path that Rust used (see the `c2c0a02c7f7` row in section 2), `7811393ed72` (fixup of `7811393ed72`) shares the
-linking of the C++ libraries of the Rust unit tests, `75043fc4c56` (fixup of `75043fc4c56`) fixes the disallowed
-`std::slice::from_raw_parts` in `transport_handle_ffi.rs`. The tip is `75043fc4c56`.
+`libipc_rust` and `libaudio_rust`, zero errors, no `-A` of any lint): `60da89e4f80` removes the C++ audio decoder
+path that Rust used (see the `60da89e4f80` row in section 2), `f573187ff96` (fixup of `f573187ff96`) shares the
+linking of the C++ libraries of the Rust unit tests, `d254d7f5933` (fixup of `d254d7f5933`) fixes the disallowed
+`std::slice::from_raw_parts` in `transport_handle_ffi.rs`. The tip is `d254d7f5933`.
 
 ## Results on Windows (2026-12-11)
 
 Verified on Windows 11 with clang-cl, `Build/release`, branch `libmedia-rust-port-windows-verification` (off
-`ef5e59cc981`). The fixes are three commits on that branch, meant to fold into `libmedia-rust-port`:
+`d8aebf8ae3a`). The fixes are three commits on that branch, meant to fold into `libmedia-rust-port`:
 
 - `Meta+LibAudio+LibMedia+MediaServer: Link Rust unit tests on Windows`: none of the `<crate>-test` targets linked.
   `has_lagom_library` only knew `.so`/`.dylib` and was given the DLL directory (`bin`), not that of the import
@@ -202,7 +319,7 @@ Verified on Windows 11 with clang-cl, `Build/release`, branch `libmedia-rust-por
   (the `ipc_handle_broker_*` calls of `libipc_rust`, so `ipc` is linked; `libaudio_rust` links `core` and `ipc` with
   no `audiotestsupport`, which is `NOT WIN32`), and rejects duplicates of import-library symbols (libmedia_rust's
   `test_stubs` are left out under `cfg(cpp_media_codecs)` when lagom-mediacodecs is linked; MediaServer's test target
-  sets `LADYBIRD_LINKS_AK=1` so `ak` does not compile its own `ladybird_math_*`). Fold into `7811393ed72`.
+  sets `LADYBIRD_LINKS_AK=1` so `ak` does not compile its own `ladybird_math_*`). Fold into `f573187ff96`.
 - `LibCore: Leave a thread-bound value alone once thread-locals are gone`: Windows destroys lagom-core's C++
   thread-locals after Rust's, so `ThreadBound::drop` called `std::thread::current()` with no thread-locals left and
   aborted the MediaServer tests (`a_local_task_of_a_loop_that_is_gone_does_not_run`). Predates the range.
@@ -210,11 +327,11 @@ Verified on Windows 11 with clang-cl, `Build/release`, branch `libmedia-rust-por
   Windows is `ExitProcess` and hung in DLL detach, so a MediaServer whose last renderer left never died and never
   answered the Browser. `media-server-reconnects-after-it-exits` timed out every time and took ~28 media tests with
   it. Now `TerminateProcess`, as C++ `Core::Process::terminate_immediately`. MediaServer half predates the range
-  (`3d5c3a03bca`); VideoDecoderServer half is `4c23b06110c`.
+  (`04d5fd38015`); VideoDecoderServer half is `7a55f30ea58`.
 
 What passed (with those fixes):
 
-- At `81ba9b28dd0`: full build; `TestLibMedia` (all suites, including the 8 `TestWindowsMediaFoundationAudioDecode`,
+- At `7c7a6b92705`: full build; `TestLibMedia` (all suites, including the 8 `TestWindowsMediaFoundationAudioDecode`,
   `TestWindowsMediaFoundationDecode`, `TestD3D12Decode`); `libmediadecoders_rust-test` 38 passed, including the 8
   Rust WMF tests; the differential check: 13 AAC files, `0 of 4271104 samples differ`; `mediaserver_service-test`
   326 passed, including `ffmpeg_decoder_capabilities`, vorbis `input_after_the_end_of_stream_is_rejected_until_flushed`,
@@ -236,9 +353,9 @@ VideoDecoderServer, the debug info naming "Media Foundation").
 
 ## 0. Order of work
 
-1. Build the tree at `81ba9b28dd0` (S4 registration commit: Rust and C++ Media Foundation audio decoders both present).
+1. Build the tree at `7c7a6b92705` (S4 registration commit: Rust and C++ Media Foundation audio decoders both present).
 2. Run the S4 tests and the differential check there (section 1). Fix the Rust decoder until the check passes.
-3. Build the tip `06fde7f9e74` (C++ audio decoder deleted), run everything in section 3.
+3. Build the tip `db1a12fe6dd` (C++ audio decoder deleted), run everything in section 3.
 
 Build (from a VS developer prompt, as usual for this checkout):
 
@@ -253,9 +370,9 @@ silently.
 ## 1. S4: Media Foundation audio decoder in Rust (my commits)
 
 Commits:
-- `775d67e2264` LibMediaCodecs: Port the Media Foundation audio decoder to Rust
-- `81ba9b28dd0` LibMediaCodecs+MediaServer: Decode AAC with Media Foundation from Rust
-- `06fde7f9e74` LibMediaCodecs: Remove the C++ Media Foundation audio decoder
+- `89c9c143f15` LibMediaCodecs: Port the Media Foundation audio decoder to Rust
+- `7c7a6b92705` LibMediaCodecs+MediaServer: Decode AAC with Media Foundation from Rust
+- `db1a12fe6dd` LibMediaCodecs: Remove the C++ Media Foundation audio decoder
 
 Files:
 - `Libraries/LibMediaCodecs/Rust/Cargo.toml`: `[target.'cfg(windows)'.dependencies] windows = "0.62"` (0.62.2 in the
@@ -280,9 +397,9 @@ Files:
   Audio::ChannelMap*)` wraps `Audio::windows_channel_mask_to_channel_map` (LibAudio, shared with AudioServer), as
   `CoreAudioChannelLayoutFFI` does on macOS. Verify it compiles and is exported (`MEDIACODECS_API`).
 - `Services/MediaServer/Rust/src/decoders/decoder_registrations.rs`: `#[cfg(windows)]` registration of the Rust decoder
-  right before `ffi::audio_decoders()` (where the C++ one came first), i.e. index 0 on Windows. `c2c0a02c7f7` removes
+  right before `ffi::audio_decoders()` (where the C++ one came first), i.e. index 0 on Windows. `60da89e4f80` removes
   `ffi::audio_decoders()`; the list is a static slice (WMF, FFmpeg on Windows).
-- `81ba9b28dd0` only: `FFMPEG_AUDIO_DECODER_INDEX` is 2 on Windows in
+- `7c7a6b92705` only: `FFMPEG_AUDIO_DECODER_INDEX` is 2 on Windows in
   `Services/MediaServer/Rust/src/decoder_registrations/tests.rs` and
   `.../producers/decoded_audio_producer/tests/vorbis_decode.rs` (Rust WMF, C++ WMF, FFmpeg); back to 1 at the tip.
 - `Meta/Linters/check_rust_process_wide_state.py`: allows `windows_media_foundation/mod.rs:STARTED` and
@@ -291,7 +408,7 @@ Files:
   the audio registration in `DecoderRegistrations.cpp` (`audio_decoders()` now returns `{}` on every platform) and the
   differential check.
 
-### Differential check (only at `81ba9b28dd0`; deleted at the tip)
+### Differential check (only at `7c7a6b92705`; deleted at the tip)
 
 `Libraries/LibMediaCodecs/Rust/src/windows_media_foundation/differential_check.rs`, test
 `cpp_and_rust_media_foundation_audio_decoders_produce_identical_output`, `#[ignore]`, behind
@@ -303,7 +420,7 @@ audio track the C++ decoder accepts runs both decoders in lockstep: capabilities
 flush and restart at n/3, 2n/3, n-2; a flush after 5 packets without end of stream; then restart at n/2. Prints a
 summary, the number of differing samples and the maximum absolute difference; fails on any difference. Run:
 
-    git checkout 81ba9b28dd0
+    git checkout 7c7a6b92705
     ninja -C Build\release LibMediaCodecs LibCore
     set LADYBIRD_BUILD_DIRECTORY=%CD%\Build\release
     set LADYBIRD_LIBRARY_DIRECTORY=%CD%\Build\release\lib
@@ -323,7 +440,7 @@ files. Media Foundation is deterministic for the same input, and the Rust conver
   function-local static in LibMediaCodecs; Rust: `OnceLock` in libmediadecoders_rust); `MFShutdown` is never called.
   Decoder threads never enter an apartment and are implicitly in the MTA that the usage count keeps alive.
 - The Rust and the C++ copies each start once. COM counts MTA users and MF counts startups, so two starts in one process
-  (MediaServer at `81ba9b28dd0` has both audio decoders; at the tip it still has the C++ WMF software video decoder
+  (MediaServer at `7c7a6b92705` has both audio decoders; at the tip it still has the C++ WMF software video decoder
   through `platform_software_video_decoders`) are harmless.
 - The audio decoder is created on the DecodedAudioProducer's decode thread (or `decode_audio_stream`'s), used there,
   dropped there or with the producer; capabilities are queried (and the probe transform activated) on whatever thread
@@ -386,7 +503,7 @@ Checked against `windows-0.62.2/src/Windows/Win32/Media/MediaFoundation/mod.rs` 
 ### What to verify for S4
 
 - Build: `WindowsChannelMaskFFI.cpp` compiles; MediaServer links (raw-dylib imports in the Rust archive).
-- At `81ba9b28dd0`: the 8 Rust tests; the differential check; `TestLibMedia` still runs the 8 C++ cases
+- At `7c7a6b92705`: the 8 Rust tests; the differential check; `TestLibMedia` still runs the 8 C++ cases
   (`TestWindowsMediaFoundationAudioDecode`); `mediaserver_service` tests `ffmpeg_decoder_capabilities`, vorbis
   `input_after_the_end_of_stream_is_rejected_until_flushed` (FFmpeg at index 2), and
   `decoders::ffi::tests::the_audio_decoders_decode_into_blocks` (runs every AAC decoder, so both WMF decoders on
@@ -399,21 +516,21 @@ Checked against `windows-0.62.2/src/Windows/Win32/Media/MediaFoundation/mod.rs` 
 
 | Commit | File | What changed | Verify |
 |---|---|---|---|
-| `452fb6ae8b0` | `Libraries/LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundationVideoDecoder.cpp` | No longer calls `follow_bitstream_metadata()` / `bitstream_metadata_tracker()`; takes HDR metadata from `coded_frame.bitstream_metadata().high_dynamic_range_metadata`; `flush()` no longer calls `forget_stream()`. | Compiles; `TestWindowsMediaFoundationDecode` (esp. `hevc_frames_carry_the_high_dynamic_range_metadata_in_their_bitstream`, `hevc_frames_carry_their_own_hdr10_plus_scene_peaks`, `hevc_frames_carry_their_own_dolby_vision_scene_peaks`) and `TestD3D12Decode`; HDR HEVC through the VideoDecoderServer (D3D12 mode) keeps its metadata (the server passes the client's metadata via `receive_analyzed_coded_data`). |
-| `452fb6ae8b0` | `Tests/LibMedia/TestWindowsMediaFoundationDecode.cpp`, `Tests/LibMedia/HardwareDecodeTestHarness.h` | Decoders are wrapped with `reading_bitstream_of(...)` (`BitstreamReadingVideoDecoder.h`) so frames carry metadata. | Compile with ClangCL; tests above pass. |
-| `452fb6ae8b0`, `d0fd79c2192` | `Libraries/LibMediaCodecs/FFmpeg/FFmpegHardwareVideoDecoder.{h,cpp}` (D3D12VA on Windows) | H.265 base-layer restriction moved out: `restricts_to_base_layer()` added; the decoder sends the frame as given (the sender restricts it). | `TestD3D12Decode` H.265 cases; H.265 with an alpha/extra layer through the VideoDecoderServer. |
-| `667a048646f` | `Libraries/LibMediaCodecs/HardwareVideoDecoders.cpp` | macOS branch removed; the Windows branch is now `#if defined(AK_OS_WINDOWS)` (was `#elif`). | Compiles; Windows hardware list unchanged (WMF D3D12 then FFmpeg D3D12VA). |
-| `cc09c0b3514`, `06fde7f9e74` | `Libraries/LibMediaCodecs/DecoderRegistrations.cpp` | Audio set: macOS part removed, then the WMF audio entry removed; `audio_decoders()` is `return {};`. `platform_software_video_decoders()` (WMF software video) unchanged. | Compiles; `ladybird_media_platform_software_video_decoders` still returns the WMF software decoder (`mediaserver_service` test `there_are_no_platform_software_video_decoders` is `cfg(not(windows))`). |
-| `ee0fcfc108b` | `Libraries/LibMediaCodecs/DecoderFFI.{h,cpp}` | `LadybirdMediaVideoSurface` (120 bytes, static_asserted) and `video_surface_to_ffi`: Windows fills `shared_texture_handle` (`reinterpret_cast<intptr_t>(surface.shared_texture_handle().native())`), `width`, `height`, `bit_depth`. `LadybirdMediaVideoFrame` is 264 bytes with `surface` at 144. | The `static_assert`s hold under ClangCL (`intptr_t`/`void*` 8 bytes, same padding as Rust's `#[repr(C)]` mirror in `Libraries/LibMediaCodecs/Rust/src/ffi.rs`). |
-| `ee0fcfc108b` | `Libraries/LibMediaCodecs/Rust/src/ffi.rs` (`#[cfg(windows)] video_surface_from_ffi`) | Borrows the NT handle (`BorrowedHandle::borrow_raw`) and duplicates it into the Rust `VideoSurface`; the C++ storage is released when the last Rust frame drops. | D3D12 frames from the VideoDecoderServer reach the Compositor (play H.264/HEVC/VP9/AV1 with hardware decode on); no handle leak over a long playback (Task Manager handle count of ladybird-video and the MediaServer stays flat). |
-| `4c23b06110c` | `Services/VideoDecoderServer/main.cpp`, `CMakeLists.txt`, new crate `Services/VideoDecoderServer/Rust` | Main calls `video_decoder_server_initialize(mach_server_name.bytes(), {hardware decoders}, host_software_decoders)` after the D3D12 device and the sandbox; Rust takes the startup transport through `ipc_windows_take_over_startup_descriptor`. `ladybird_windows_bin(VideoDecoderServer CONSOLE)` kept. | ladybird-video starts and serves decoders; `videodecoderserver_service-test`; `mediaserver_service` `remote_video_decoder` tests (`tests/real_server.rs`, run the server in-process). |
-| `aacf68c087c` | `Services/MediaServer/Rust/src/remote_video_decoder/tests/real_server.rs`, `Tests/CMakeLists.txt` | Tests run the Rust server in-process instead of the C++ test hook. | Windows IPC in tests: `TransportSocketWindows` needs the peer pid before attachments (see memory `reference_ci_only_lints`): check these tests pass. |
-| `43a6fb451d5`, `99633151b12` | `Libraries/LibMediaCodecs/FFmpeg/FFmpegDecoderShim.{h,cpp}`, `Rust/src/ffmpeg/ffmpeg_decoder_shim.rs` | New C shim structs (plain aggregates, static_asserted), options point at a `ChannelMap`. | Compiles under ClangCL with the bundled FFmpeg; FFmpeg audio/video Rust tests. |
-| `84bafe8388d` | `Libraries/LibMediaCodecs/Rust/src/ffmpeg/ffmpeg_helpers.rs` | `#[cfg(windows)] hardware_concurrency()` = `std::thread::available_parallelism()` (falls back to 1). C++ Windows uses `GetSystemInfo().dwNumberOfProcessors` (current processor group); `available_parallelism` honours process affinity/job limits and all groups, so the FFmpeg thread count (`min(.., 4)`) can differ on machines with fewer than 4 usable CPUs. | Expected to be harmless; note it if FFmpeg thread counts matter. |
-| `7811393ed72`, fixed by `7811393ed72` | `Libraries/LibMediaCodecs/Rust/build.rs`, `Libraries/LibAudio/Rust/build.rs`, `Services/MediaServer/Rust/build.rs`, `Meta/RustBuildSupport/src/lib.rs` | All three scripts now call `ladybird_build_support::link_lagom_libraries`. On Windows it emits `cargo::rustc-link-search=native=<LADYBIRD_LIBRARY_DIRECTORY>` and `cargo::rustc-link-lib=dylib=lagom-<name>`, and no `-Wl,-rpath` (before, the LibMediaCodecs and LibAudio scripts passed `-L`/`-Wl,-rpath`/`-l` as raw link args, which link.exe does not understand, and MediaServer's passed `-Wl,-rpath` everywhere). rustc-link-lib also reaches the binaries of dependent crates; link.exe only imports a DLL whose symbols are used, so that should be harmless. | `libmediadecoders_rust-test`, `libaudio_rust-test`, `mediaserver_service-test` link; the DLLs must be on `PATH` when the tests run. Also see the next row. |
-| (pre-existing, `c649022d8e2`/`4f6aaa5284c`) | `Meta/RustBuildSupport/src/lib.rs` (`has_lagom_library`), the CMake `test_rust_crate` calls | `has_lagom_library` only looks for `liblagom-<name>.so`/`.dylib`, so with `LADYBIRD_BUILD_DIRECTORY` set the LibMediaCodecs and MediaServer build scripts fail ("... has no liblagom-mediacodecs ...") and the LibAudio one leaves its C++ tests out. `LADYBIRD_LIBRARY_DIRECTORY` is `$<TARGET_FILE_DIR:...>`, the directory of the DLL; the import libraries `lagom-<name>.lib` that link.exe needs may be in another one (`lib` rather than `bin`). Not changed. | If the `-test` targets fail this way: look for `lagom-<name>.dll` (or `.lib`) on Windows, and point the link search at the directory of the import libraries. |
-| `75043fc4c56` (branch), fixed by `75043fc4c56` | `Libraries/LibIPC/Rust/src/transport_handle_ffi.rs:140` (and `:86` on Linux) | Used `std::slice::from_raw_parts`, which the workspace `clippy.toml` disallows, so cross-target clippy failed in `libipc_rust`; now `ak::slice_from_raw_parts`. Cross-target clippy runs no longer need `-A clippy::disallowed_methods`. | `libipc_rust` tests on Windows. |
-| `c2c0a02c7f7` | `Libraries/LibMediaCodecs/DecoderFFI.{h,cpp}`, `DecoderRegistrations{,FFI}.{h,cpp}`, `AudioDecoderRegistry.h` (deleted) | The empty C++ audio decoder set, `ladybird_media_audio_decoders()` and the 8 `ladybird_media_audio_decoder_*` functions are removed; `DecoderFFI.h` no longer includes `AudioDecoderRegistry.h`, `LibAudio/SampleSpecification.h` or `AudioBlock.h` (`WindowsChannelMaskFFI.{h,cpp}` include what they use). `platform_software_video_decoders()` (WMF software video) unchanged. | Compiles under ClangCL. |
+| `5febba0588e` | `Libraries/LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundationVideoDecoder.cpp` | No longer calls `follow_bitstream_metadata()` / `bitstream_metadata_tracker()`; takes HDR metadata from `coded_frame.bitstream_metadata().high_dynamic_range_metadata`; `flush()` no longer calls `forget_stream()`. | Compiles; `TestWindowsMediaFoundationDecode` (esp. `hevc_frames_carry_the_high_dynamic_range_metadata_in_their_bitstream`, `hevc_frames_carry_their_own_hdr10_plus_scene_peaks`, `hevc_frames_carry_their_own_dolby_vision_scene_peaks`) and `TestD3D12Decode`; HDR HEVC through the VideoDecoderServer (D3D12 mode) keeps its metadata (the server passes the client's metadata via `receive_analyzed_coded_data`). |
+| `5febba0588e` | `Tests/LibMedia/TestWindowsMediaFoundationDecode.cpp`, `Tests/LibMedia/HardwareDecodeTestHarness.h` | Decoders are wrapped with `reading_bitstream_of(...)` (`BitstreamReadingVideoDecoder.h`) so frames carry metadata. | Compile with ClangCL; tests above pass. |
+| `5febba0588e`, `a986cb99c2b` | `Libraries/LibMediaCodecs/FFmpeg/FFmpegHardwareVideoDecoder.{h,cpp}` (D3D12VA on Windows) | H.265 base-layer restriction moved out: `restricts_to_base_layer()` added; the decoder sends the frame as given (the sender restricts it). | `TestD3D12Decode` H.265 cases; H.265 with an alpha/extra layer through the VideoDecoderServer. |
+| `9aefd79b2f6` | `Libraries/LibMediaCodecs/HardwareVideoDecoders.cpp` | macOS branch removed; the Windows branch is now `#if defined(AK_OS_WINDOWS)` (was `#elif`). | Compiles; Windows hardware list unchanged (WMF D3D12 then FFmpeg D3D12VA). |
+| `73b5898bebe`, `db1a12fe6dd` | `Libraries/LibMediaCodecs/DecoderRegistrations.cpp` | Audio set: macOS part removed, then the WMF audio entry removed; `audio_decoders()` is `return {};`. `platform_software_video_decoders()` (WMF software video) unchanged. | Compiles; `ladybird_media_platform_software_video_decoders` still returns the WMF software decoder (`mediaserver_service` test `there_are_no_platform_software_video_decoders` is `cfg(not(windows))`). |
+| `db3883c7d66` | `Libraries/LibMediaCodecs/DecoderFFI.{h,cpp}` | `LadybirdMediaVideoSurface` (120 bytes, static_asserted) and `video_surface_to_ffi`: Windows fills `shared_texture_handle` (`reinterpret_cast<intptr_t>(surface.shared_texture_handle().native())`), `width`, `height`, `bit_depth`. `LadybirdMediaVideoFrame` is 264 bytes with `surface` at 144. | The `static_assert`s hold under ClangCL (`intptr_t`/`void*` 8 bytes, same padding as Rust's `#[repr(C)]` mirror in `Libraries/LibMediaCodecs/Rust/src/ffi.rs`). |
+| `db3883c7d66` | `Libraries/LibMediaCodecs/Rust/src/ffi.rs` (`#[cfg(windows)] video_surface_from_ffi`) | Borrows the NT handle (`BorrowedHandle::borrow_raw`) and duplicates it into the Rust `VideoSurface`; the C++ storage is released when the last Rust frame drops. | D3D12 frames from the VideoDecoderServer reach the Compositor (play H.264/HEVC/VP9/AV1 with hardware decode on); no handle leak over a long playback (Task Manager handle count of ladybird-video and the MediaServer stays flat). |
+| `7a55f30ea58` | `Services/VideoDecoderServer/main.cpp`, `CMakeLists.txt`, new crate `Services/VideoDecoderServer/Rust` | Main calls `video_decoder_server_initialize(mach_server_name.bytes(), {hardware decoders}, host_software_decoders)` after the D3D12 device and the sandbox; Rust takes the startup transport through `ipc_windows_take_over_startup_descriptor`. `ladybird_windows_bin(VideoDecoderServer CONSOLE)` kept. | ladybird-video starts and serves decoders; `videodecoderserver_service-test`; `mediaserver_service` `remote_video_decoder` tests (`tests/real_server.rs`, run the server in-process). |
+| `6c5b0e905d5` | `Services/MediaServer/Rust/src/remote_video_decoder/tests/real_server.rs`, `Tests/CMakeLists.txt` | Tests run the Rust server in-process instead of the C++ test hook. | Windows IPC in tests: `TransportSocketWindows` needs the peer pid before attachments (see memory `reference_ci_only_lints`): check these tests pass. |
+| `36a2a1a3bdc`, `a1d1af207f9` | `Libraries/LibMediaCodecs/FFmpeg/FFmpegDecoderShim.{h,cpp}`, `Rust/src/ffmpeg/ffmpeg_decoder_shim.rs` | New C shim structs (plain aggregates, static_asserted), options point at a `ChannelMap`. | Compiles under ClangCL with the bundled FFmpeg; FFmpeg audio/video Rust tests. |
+| `8d0212e6b88` | `Libraries/LibMediaCodecs/Rust/src/ffmpeg/ffmpeg_helpers.rs` | `#[cfg(windows)] hardware_concurrency()` = `std::thread::available_parallelism()` (falls back to 1). C++ Windows uses `GetSystemInfo().dwNumberOfProcessors` (current processor group); `available_parallelism` honours process affinity/job limits and all groups, so the FFmpeg thread count (`min(.., 4)`) can differ on machines with fewer than 4 usable CPUs. | Expected to be harmless; note it if FFmpeg thread counts matter. |
+| `f573187ff96`, fixed by `f573187ff96` | `Libraries/LibMediaCodecs/Rust/build.rs`, `Libraries/LibAudio/Rust/build.rs`, `Services/MediaServer/Rust/build.rs`, `Meta/RustBuildSupport/src/lib.rs` | All three scripts now call `ladybird_build_support::link_lagom_libraries`. On Windows it emits `cargo::rustc-link-search=native=<LADYBIRD_LIBRARY_DIRECTORY>` and `cargo::rustc-link-lib=dylib=lagom-<name>`, and no `-Wl,-rpath` (before, the LibMediaCodecs and LibAudio scripts passed `-L`/`-Wl,-rpath`/`-l` as raw link args, which link.exe does not understand, and MediaServer's passed `-Wl,-rpath` everywhere). rustc-link-lib also reaches the binaries of dependent crates; link.exe only imports a DLL whose symbols are used, so that should be harmless. | `libmediadecoders_rust-test`, `libaudio_rust-test`, `mediaserver_service-test` link; the DLLs must be on `PATH` when the tests run. Also see the next row. |
+| (pre-existing, `05855f6fff3`/`b1b19d7642a`) | `Meta/RustBuildSupport/src/lib.rs` (`has_lagom_library`), the CMake `test_rust_crate` calls | `has_lagom_library` only looks for `liblagom-<name>.so`/`.dylib`, so with `LADYBIRD_BUILD_DIRECTORY` set the LibMediaCodecs and MediaServer build scripts fail ("... has no liblagom-mediacodecs ...") and the LibAudio one leaves its C++ tests out. `LADYBIRD_LIBRARY_DIRECTORY` is `$<TARGET_FILE_DIR:...>`, the directory of the DLL; the import libraries `lagom-<name>.lib` that link.exe needs may be in another one (`lib` rather than `bin`). Not changed. | If the `-test` targets fail this way: look for `lagom-<name>.dll` (or `.lib`) on Windows, and point the link search at the directory of the import libraries. |
+| `d254d7f5933` (branch), fixed by `d254d7f5933` | `Libraries/LibIPC/Rust/src/transport_handle_ffi.rs:140` (and `:86` on Linux) | Used `std::slice::from_raw_parts`, which the workspace `clippy.toml` disallows, so cross-target clippy failed in `libipc_rust`; now `ak::slice_from_raw_parts`. Cross-target clippy runs no longer need `-A clippy::disallowed_methods`. | `libipc_rust` tests on Windows. |
+| `60da89e4f80` | `Libraries/LibMediaCodecs/DecoderFFI.{h,cpp}`, `DecoderRegistrations{,FFI}.{h,cpp}`, `AudioDecoderRegistry.h` (deleted) | The empty C++ audio decoder set, `ladybird_media_audio_decoders()` and the 8 `ladybird_media_audio_decoder_*` functions are removed; `DecoderFFI.h` no longer includes `AudioDecoderRegistry.h`, `LibAudio/SampleSpecification.h` or `AudioBlock.h` (`WindowsChannelMaskFFI.{h,cpp}` include what they use). `platform_software_video_decoders()` (WMF software video) unchanged. | Compiles under ClangCL. |
 
 ## 3. Commands at the tip
 
@@ -424,11 +541,11 @@ Checked against `windows-0.62.2/src/Windows/Win32/Media/MediaFoundation/mod.rs` 
     python Meta\ladybird.py run test-web -f audio
     cargo clippy --locked --offline -p libmediadecoders_rust -p mediaserver_service -p videodecoderserver_service --all-targets -- -D warnings
 
-## WebRTC received audio through the Rust decoder (commits `6a284c1f259`, `a2bb0100b82`, `a3394a955df`)
+## WebRTC received audio through the Rust decoder (commits `5667014abc8`, `a086fc2008a`, `cb101031b42`)
 
 | Commit | File | What changed | Verify |
 |---|---|---|---|
-| `6a284c1f259` | `Libraries/LibMediaClient/Rust/{Cargo.toml,build.rs,src/ffi.rs}`, `Libraries/LibWeb/MediaClient/AudioDecoder.{h,cpp}` | `libmediaclient_rust` (in LibWeb's archive) now depends on `libmediadecoders_rust` with `default-features = false`; four `media_client_audio_decoder_*` exports; the cbindgen header forward-declares `Audio::SampleSpecification` and `Media::AudioBlock`. The `WEB_API` facade `MediaClient::AudioDecoder` calls them. | LibWeb links (the shim's `ladybird_media_ffmpeg_*` come from `lagom-mediacodecs.dll`, which LibWeb links); WebContent's DLL exports the facade. |
-| `6a284c1f259` | `Libraries/LibMediaCodecs/Rust/{Cargo.toml,src/lib.rs}` | New default feature `platform-decoders` gates `windows_media_foundation` (and the macOS modules and `decoder_registrations`). LibWeb's copy is built without it, so the WMF audio decoder, `STARTED` and `TRANSFORM_IS_AVAILABLE` are not in LibWeb. MediaServer and VideoDecoderServer still get it by default. | `cargo clippy -p libmediadecoders_rust --no-default-features --all-targets -- -D warnings` on Windows (cross-checked from macOS, clean); MediaServer still decodes AAC with Media Foundation. |
-| `a2bb0100b82` | `Libraries/LibWeb/WebRTC/RTCPeerConnection.{h,cpp}` | Received PCMU/PCMA/Opus decode through the facade (Rust FFmpeg decoder, bundled FFmpeg). | `python Meta\ladybird.py run test-web -f WebRTC` (`media-element-playback.html` and `audio-loopback.html` fail if decoding breaks). |
-| `a3394a955df` | `Libraries/LibMediaCodecs/{FFmpeg/FFmpegAudioDecoder.*,AudioDecoder.h,AudioDiscardIntervals.*,Codecs/AAC.*}`, `Tests/LibMedia/*` | C++ FFmpeg audio decoder, AudioDecoder interface, AudioDiscardIntervals, AAC SBR parser/record builder and their tests removed. | `TestLibMedia` builds under ClangCL. |
+| `5667014abc8` | `Libraries/LibMediaClient/Rust/{Cargo.toml,build.rs,src/ffi.rs}`, `Libraries/LibWeb/MediaClient/AudioDecoder.{h,cpp}` | `libmediaclient_rust` (in LibWeb's archive) now depends on `libmediadecoders_rust` with `default-features = false`; four `media_client_audio_decoder_*` exports; the cbindgen header forward-declares `Audio::SampleSpecification` and `Media::AudioBlock`. The `WEB_API` facade `MediaClient::AudioDecoder` calls them. | LibWeb links (the shim's `ladybird_media_ffmpeg_*` come from `lagom-mediacodecs.dll`, which LibWeb links); WebContent's DLL exports the facade. |
+| `5667014abc8` | `Libraries/LibMediaCodecs/Rust/{Cargo.toml,src/lib.rs}` | New default feature `platform-decoders` gates `windows_media_foundation` (and the macOS modules and `decoder_registrations`). LibWeb's copy is built without it, so the WMF audio decoder, `STARTED` and `TRANSFORM_IS_AVAILABLE` are not in LibWeb. MediaServer and VideoDecoderServer still get it by default. | `cargo clippy -p libmediadecoders_rust --no-default-features --all-targets -- -D warnings` on Windows (cross-checked from macOS, clean); MediaServer still decodes AAC with Media Foundation. |
+| `a086fc2008a` | `Libraries/LibWeb/WebRTC/RTCPeerConnection.{h,cpp}` | Received PCMU/PCMA/Opus decode through the facade (Rust FFmpeg decoder, bundled FFmpeg). | `python Meta\ladybird.py run test-web -f WebRTC` (`media-element-playback.html` and `audio-loopback.html` fail if decoding breaks). |
+| `cb101031b42` | `Libraries/LibMediaCodecs/{FFmpeg/FFmpegAudioDecoder.*,AudioDecoder.h,AudioDiscardIntervals.*,Codecs/AAC.*}`, `Tests/LibMedia/*` | C++ FFmpeg audio decoder, AudioDecoder interface, AudioDiscardIntervals, AAC SBR parser/record builder and their tests removed. | `TestLibMedia` builds under ClangCL. |
