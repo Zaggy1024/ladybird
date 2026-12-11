@@ -80,6 +80,9 @@ bool write_capabilities(Optional<DecoderCapabilities> const& capabilities, Ladyb
 
 intptr_t shared_memory_of(Core::AnonymousBuffer const& buffer)
 {
+    // A frame held in a surface has no buffer.
+    if (!buffer.is_valid())
+        return -1;
 #if defined(AK_OS_WINDOWS)
     return reinterpret_cast<intptr_t>(buffer.handle().native());
 #else
