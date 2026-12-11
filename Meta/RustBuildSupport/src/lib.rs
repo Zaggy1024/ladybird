@@ -154,8 +154,12 @@ pub fn non_empty_environment_path(name: &str) -> Option<PathBuf> {
     env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from)
 }
 
-// Whether the directory holds the shared library of Ladybird's build that is named by what follows "liblagom-".
+// Whether the directory holds the shared library of Ladybird's build that is named by what follows "liblagom-". On
+// Windows, that is the import library that the linker reads, which is not in the directory of the DLL.
 pub fn has_lagom_library(library_directory: &Path, library: &str) -> bool {
+    if env::var("CARGO_CFG_WINDOWS").is_ok() {
+        return library_directory.join(format!("lagom-{library}.lib")).exists();
+    }
     ["so", "dylib"].iter().any(|extension| {
         library_directory
             .join(format!("liblagom-{library}.{extension}"))

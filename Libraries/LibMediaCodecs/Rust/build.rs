@@ -7,8 +7,9 @@
 use ladybird_build_support::{has_lagom_library, link_lagom_libraries, non_empty_environment_path};
 use std::error::Error;
 
-// The libraries with the C++ that the crate calls into, by what follows "liblagom-" in their names.
-const CPP_LIBRARIES: [&str; 2] = ["mediacodecs", "core"];
+// The libraries with the C++ that the crate calls into, also through the crates it depends on, by what follows
+// "liblagom-" in their names.
+const CPP_LIBRARIES: [&str; 3] = ["mediacodecs", "ipc", "core"];
 
 // The unit tests link the C++ libraries from LADYBIRD_LIBRARY_DIRECTORY, or else from LADYBIRD_BUILD_DIRECTORY's lib
 // directory. When LADYBIRD_BUILD_DIRECTORY is unset or empty, the tests that call into C++ are left out.

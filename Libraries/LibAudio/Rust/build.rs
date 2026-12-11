@@ -19,6 +19,9 @@ const ENDPOINTS: [(&str, &str); 2] = [
 // server that Tests/AudioServer hosts, and the event loop it runs on.
 const CPP_TEST_SUPPORT_LIBRARIES: [&str; 2] = ["audiotestsupport", "core"];
 
+// The libraries with the C++ that the crates this one depends on call into, by what follows "liblagom-" in their names.
+const CPP_DEPENDENCY_LIBRARIES: [&str; 2] = ["core", "ipc"];
+
 // The unit tests link the C++ libraries from LADYBIRD_LIBRARY_DIRECTORY, or else from LADYBIRD_BUILD_DIRECTORY's lib
 // directory. Without them, the tests that play through the C++ AudioServer are left out here and in dependent crates.
 fn link_cpp_test_support() {
@@ -38,6 +41,15 @@ fn link_cpp_test_support() {
              the C++ AudioServer",
             library_directory.display()
         );
+        // Windows' linker refuses unresolved symbols even in code that nothing calls, so the unit tests still link
+        // the libraries that the crates this one depends on call into.
+        if env::var("CARGO_CFG_WINDOWS").is_ok()
+            && CPP_DEPENDENCY_LIBRARIES
+                .iter()
+                .all(|library| has_lagom_library(&library_directory, library))
+        {
+            link_lagom_libraries(&library_directory, &CPP_DEPENDENCY_LIBRARIES);
+        }
         return;
     }
 
