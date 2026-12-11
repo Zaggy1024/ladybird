@@ -22,7 +22,7 @@ pub(crate) fn load_bundled_library() -> Option<LoadedFFmpegLibrary> {
         .ok()?
         .flatten()
     {
-        let path = triplet.path().join("lib/libavcodec.so");
+        let path = triplet.path().join("lib/libavcodec-ladybird.so");
         if path.exists() {
             return Some(
                 LoadedFFmpegLibrary::try_load(path.to_str()?)
