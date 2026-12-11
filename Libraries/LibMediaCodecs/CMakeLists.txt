@@ -65,6 +65,7 @@ if (WIN32)
         Direct3D12/D3D12VideoDevice.cpp
         FFmpeg/FFmpegD3D12VAVideoDecoder.cpp
         FFmpeg/FFmpegHardwareVideoDecoder.cpp
+        WindowsMediaFoundation/WindowsChannelMaskFFI.cpp
         WindowsMediaFoundation/WindowsMediaFoundation.cpp
         WindowsMediaFoundation/WindowsMediaFoundationAudioDecoder.cpp
         WindowsMediaFoundation/WindowsMediaFoundationVideoDecoder.cpp
