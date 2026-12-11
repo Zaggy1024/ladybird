@@ -16,13 +16,18 @@
 #endif
 
 static_assert(AV_NUM_DATA_POINTERS >= 4);
+static_assert(IsPOD<LadybirdMediaFFmpegResult>);
+static_assert(IsPOD<LadybirdMediaFFmpegDecoderOptions>);
+static_assert(IsPOD<LadybirdMediaFFmpegPacket>);
+static_assert(IsPOD<LadybirdMediaFFmpegVideoFrame>);
+static_assert(IsPOD<LadybirdMediaFFmpegAudioFrame>);
 static_assert(sizeof(LadybirdMediaFFmpegResult) == 24);
 static_assert(offsetof(LadybirdMediaFFmpegResult, error_code) == 4);
 static_assert(offsetof(LadybirdMediaFFmpegResult, message) == 8);
-static_assert(sizeof(LadybirdMediaFFmpegDecoderOptions) == 48);
+static_assert(sizeof(LadybirdMediaFFmpegDecoderOptions) == 32);
 static_assert(offsetof(LadybirdMediaFFmpegDecoderOptions, max_pixel_count) == 8);
 static_assert(offsetof(LadybirdMediaFFmpegDecoderOptions, sample_rate) == 20);
-static_assert(offsetof(LadybirdMediaFFmpegDecoderOptions, channel_map) == 25);
+static_assert(offsetof(LadybirdMediaFFmpegDecoderOptions, channel_map) == 24);
 static_assert(sizeof(LadybirdMediaFFmpegPacket) == 56);
 static_assert(offsetof(LadybirdMediaFFmpegPacket, decode_timestamp) == 32);
 static_assert(offsetof(LadybirdMediaFFmpegPacket, new_extradata) == 40);
@@ -209,8 +214,8 @@ LadybirdMediaFFmpegResult ladybird_media_ffmpeg_decoder_create(FFmpegFunctions c
     if (options->sets_sample_rate)
         VERIFY(functions.av_opt_set_int(codec_context, "ar", options->sample_rate, 0) == 0);
 
-    if (options->sets_channel_map) {
-        auto channel_layout_result = FFmpegChannelLayout::from_channel_map(functions, options->channel_map);
+    if (options->channel_map) {
+        auto channel_layout_result = FFmpegChannelLayout::from_channel_map(functions, *options->channel_map);
         if (channel_layout_result.is_error())
             return failure(DecoderErrorCategory::Invalid, channel_layout_result.error().string_literal());
         auto channel_layout = channel_layout_result.release_value();

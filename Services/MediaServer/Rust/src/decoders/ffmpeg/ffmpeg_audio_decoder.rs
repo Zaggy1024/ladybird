@@ -182,8 +182,7 @@ impl FFmpegAudioDecoder {
             ..FFmpegDecoderOptions::default()
         };
         if sample_specification.channel_map().is_valid() {
-            options.sets_channel_map = true;
-            options.channel_map = *sample_specification.channel_map();
+            options.channel_map = Some(sample_specification.channel_map());
         }
 
         let session = match FFmpegDecoderSession::create(library, codec_id, codec_initialization_data, &options) {
