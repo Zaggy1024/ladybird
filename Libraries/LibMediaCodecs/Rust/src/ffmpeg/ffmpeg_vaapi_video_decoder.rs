@@ -139,4 +139,6 @@ impl FFmpegVAAPIVideoDecoder {
 }
 
 #[cfg(all(test, cpp_media_libraries))]
+mod differential_check;
+#[cfg(all(test, cpp_media_libraries))]
 mod tests;
