@@ -21,6 +21,8 @@ use windows::Win32::Media::MediaFoundation::{
 use windows::Win32::System::Com::{CoIncrementMTAUsage, CoTaskMemFree};
 use windows::core::GUID;
 
+#[cfg(all(test, cpp_media_libraries))]
+mod differential_check;
 pub mod windows_media_foundation_audio_decoder;
 pub mod windows_media_foundation_video_decoder;
 
