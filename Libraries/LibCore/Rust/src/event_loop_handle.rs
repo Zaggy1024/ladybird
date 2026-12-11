@@ -22,7 +22,22 @@ pub trait EventLoop: Send + Sync {
     fn thread(&self) -> ThreadId;
 }
 
-// A value that only the thread it is bound to reaches. Another thread that drops it leaks the value instead.
+// The running thread, unless it is exiting and its Rust thread-locals are gone, which is when Windows destroys its C++
+// thread-locals, such as the queue of an event loop that holds a ThreadBound.
+fn current_thread() -> Option<ThreadId> {
+    // Having a drop makes try_with() fail once the thread-local is destroyed, rather than make it again.
+    struct CurrentThread(ThreadId);
+    impl Drop for CurrentThread {
+        fn drop(&mut self) {}
+    }
+    thread_local! {
+        static CURRENT_THREAD: CurrentThread = CurrentThread(std::thread::current().id());
+    }
+    CURRENT_THREAD.try_with(|current_thread| current_thread.0).ok()
+}
+
+// A value that only the thread it is bound to reaches. Another thread that drops it, or the thread it is bound to once
+// its Rust thread-locals are gone, leaks the value instead.
 pub struct ThreadBound<T> {
     value: ManuallyDrop<T>,
     thread: ThreadId,
@@ -37,7 +52,7 @@ impl<T> ThreadBound<T> {
     pub fn new(value: T) -> Self {
         Self {
             value: ManuallyDrop::new(value),
-            thread: std::thread::current().id(),
+            thread: current_thread().unwrap(),
         }
     }
 
@@ -52,12 +67,12 @@ impl<T> ThreadBound<T> {
     }
 
     pub fn get(&self) -> &T {
-        assert!(self.thread == std::thread::current().id());
+        assert!(current_thread() == Some(self.thread));
         &self.value
     }
 
     pub fn into_inner(self) -> T {
-        assert!(self.thread == std::thread::current().id());
+        assert!(current_thread() == Some(self.thread));
         let mut this = ManuallyDrop::new(self);
         // SAFETY: The value is taken once, and this is not dropped afterwards.
         unsafe { ManuallyDrop::take(&mut this.value) }
@@ -66,7 +81,7 @@ impl<T> ThreadBound<T> {
 
 impl<T> Drop for ThreadBound<T> {
     fn drop(&mut self) {
-        if self.thread != std::thread::current().id() {
+        if current_thread() != Some(self.thread) {
             return;
         }
         // SAFETY: The value is dropped once, here, on the thread it is bound to.
