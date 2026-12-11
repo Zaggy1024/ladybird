@@ -22,7 +22,7 @@ struct VideoFramePoolStandInShared {
     byte_budget: usize,
 }
 
-// Stands in for decoders::ffi::VideoFramePool in unit tests that are built without the C++ libraries, which hold the
+// Stands in for libmediadecoders_rust::ffi::VideoFramePool in unit tests that are built without the C++ libraries, which hold the
 // real pool. It keeps to the pool's count of slots and its byte budget, but makes a buffer for every slot it lends.
 pub struct VideoFramePoolStandIn {
     shared: Arc<VideoFramePoolStandInShared>,
