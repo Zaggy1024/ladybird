@@ -13,6 +13,8 @@ pub mod audio_discard_intervals;
 #[cfg(all(feature = "platform-decoders", target_os = "macos"))]
 pub mod audio_toolbox;
 #[cfg(feature = "platform-decoders")]
+pub mod decode_completion_queue;
+#[cfg(feature = "platform-decoders")]
 pub mod decoder_registrations;
 pub mod ffi;
 pub mod ffmpeg;
@@ -24,6 +26,8 @@ pub mod tests;
 pub mod video_bitstream_analysis;
 #[cfg(all(feature = "platform-decoders", target_os = "macos"))]
 pub mod video_surface_budget;
+#[cfg(feature = "platform-decoders")]
+pub mod video_surface_cache;
 #[cfg(all(feature = "platform-decoders", target_os = "macos"))]
 pub mod video_toolbox;
 #[cfg(all(feature = "platform-decoders", windows))]
