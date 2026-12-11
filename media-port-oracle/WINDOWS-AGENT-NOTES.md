@@ -13,6 +13,50 @@ path that Rust used (see the `0fa75617c7b` row in section 2), `492961f4d28` (fix
 linking of the C++ libraries of the Rust unit tests, `25ecde904b4` (fixup of `25ecde904b4`) fixes the disallowed
 `std::slice::from_raw_parts` in `transport_handle_ffi.rs`. The tip is `25ecde904b4`.
 
+## Results on Windows (2026-12-11)
+
+Verified on Windows 11 with clang-cl, `Build/release`, branch `libmedia-rust-port-windows-verification` (off
+`8738e090de5`). The fixes are three commits on that branch, meant to fold into `libmedia-rust-port`:
+
+- `Meta+LibAudio+LibMedia+MediaServer: Link Rust unit tests on Windows`: none of the `<crate>-test` targets linked.
+  `has_lagom_library` only knew `.so`/`.dylib` and was given the DLL directory (`bin`), not that of the import
+  libraries (`lib`); now it looks for `lagom-<name>.lib`, CMake passes `$<TARGET_LINKER_FILE_DIR:...>`, and
+  `test_rust_crate` prepends the runtime directory to `PATH`. link.exe also rejects unresolved symbols in unused code
+  (the `ipc_handle_broker_*` calls of `libipc_rust`, so `ipc` is linked; `libaudio_rust` links `core` and `ipc` with
+  no `audiotestsupport`, which is `NOT WIN32`), and rejects duplicates of import-library symbols (libmedia_rust's
+  `test_stubs` are left out under `cfg(cpp_media_codecs)` when lagom-mediacodecs is linked; MediaServer's test target
+  sets `LADYBIRD_LINKS_AK=1` so `ak` does not compile its own `ladybird_math_*`). Fold into `492961f4d28`.
+- `LibCore: Leave a thread-bound value alone once thread-locals are gone`: Windows destroys lagom-core's C++
+  thread-locals after Rust's, so `ThreadBound::drop` called `std::thread::current()` with no thread-locals left and
+  aborted the MediaServer tests (`a_local_task_of_a_loop_that_is_gone_does_not_run`). Predates the range.
+- `LibCore+MediaServer+VideoDecoderServer: End the Rust servers at once`: both Rust entries used `libc::_exit`, which on
+  Windows is `ExitProcess` and hung in DLL detach, so a MediaServer whose last renderer left never died and never
+  answered the Browser. `media-server-reconnects-after-it-exits` timed out every time and took ~28 media tests with
+  it. Now `TerminateProcess`, as C++ `Core::Process::terminate_immediately`. MediaServer half predates the range
+  (`ecb56563241`); VideoDecoderServer half is `f1a5c4d9538`.
+
+What passed (with those fixes):
+
+- At `51c94771e1a`: full build; `TestLibMedia` (all suites, including the 8 `TestWindowsMediaFoundationAudioDecode`,
+  `TestWindowsMediaFoundationDecode`, `TestD3D12Decode`); `libmediadecoders_rust-test` 38 passed, including the 8
+  Rust WMF tests; the differential check: 13 AAC files, `0 of 4271104 samples differ`; `mediaserver_service-test`
+  326 passed, including `ffmpeg_decoder_capabilities`, vorbis `input_after_the_end_of_stream_is_rejected_until_flushed`,
+  `the_audio_decoders_decode_into_blocks` and all `remote_video_decoder::tests::real_server` tests.
+- At the tip: full build; `libmediadecoders_rust-test` 38, `mediaserver_service-test` 326, `libaudio_rust-test` 38,
+  `cargo test --release -p libcore_rust` 25; `test-web -f media` 307 passed / 2 skipped, `-f audio` 94 passed;
+  `cargo clippy -D warnings --all-targets` of every changed crate, `cargo fmt --check`, the Rust linters.
+- ctest at the tip: `TestLibMedia` passes. `Wasm` (needs `LADYBIRD_SOURCE_DIR`), `test-js-jit` (one stack-limit
+  mismatch) fail for reasons outside the range; the LibWeb run's timeouts were the reconnect hang above.
+- `ladybird-media.exe` now imports `combase.dll`, `mfplat.dll` and `oleaut32.dll` at load (raw-dylib), where the C++
+  delay-loaded `ole32.dll`. None of the three imports `user32`/`gdi32` statically, and `ladybird-render.exe`
+  (WebContent, what the delay load was for) and `ladybird-video.exe` import none of them, so nothing was changed.
+
+Corrections to the notes below: there is no `videodecoderserver_service-test` target (the crate has no unit tests; the
+MediaServer's `real_server` tests run it in-process). `Tests/LibWeb/WPT/wpt/webcodecs/sfx.adts` does not exist. The
+library directory for a hand-run `cargo test` is `Build\release\lib`, with `Build\release\bin` on `PATH`. Not done
+here: manual playback checks (handle counts over long hardware-decoded playback, H.265 with an extra layer through the
+VideoDecoderServer, the debug info naming "Media Foundation").
+
 ## 0. Order of work
 
 1. Build the tree at `51c94771e1a` (S4 registration commit: Rust and C++ Media Foundation audio decoders both present).
@@ -22,7 +66,7 @@ linking of the C++ libraries of the Rust unit tests, `25ecde904b4` (fixup of `25
 Build (from a VS developer prompt, as usual for this checkout):
 
     python Meta\ladybird.py build
-    ninja -C Build\release libmediadecoders_rust-test mediaserver_service-test videodecoderserver_service-test
+    ninja -C Build\release libmediadecoders_rust-test mediaserver_service-test libaudio_rust-test
     ctest --test-dir Build\release -j8 --output-on-failure
 
 `<crate>-test` targets run `cargo test --lib` with `LADYBIRD_BUILD_DIRECTORY`/`LADYBIRD_LIBRARY_DIRECTORY` set, which is
@@ -85,7 +129,8 @@ summary, the number of differing samples and the maximum absolute difference; fa
     git checkout 51c94771e1a
     ninja -C Build\release LibMediaCodecs LibCore
     set LADYBIRD_BUILD_DIRECTORY=%CD%\Build\release
-    set LADYBIRD_LIBRARY_DIRECTORY=<directory with lagom-mediacodecs.dll, lagom-core.dll>
+    set LADYBIRD_LIBRARY_DIRECTORY=%CD%\Build\release\lib
+    set PATH=%CD%\Build\release\bin;%PATH%
     cargo test --locked --offline -p libmediadecoders_rust --lib windows_media_foundation -- --include-ignored --nocapture
 
 (`--ignored` alone runs only the differential check; `--include-ignored` also runs the 8 ported tests.) Expect the
@@ -197,7 +242,7 @@ Checked against `windows-0.62.2/src/Windows/Win32/Media/MediaFoundation/mod.rs` 
 
     python Meta\ladybird.py build
     ctest --test-dir Build\release -j8 --output-on-failure
-    ninja -C Build\release libmediadecoders_rust-test mediaserver_service-test videodecoderserver_service-test
+    ninja -C Build\release libmediadecoders_rust-test mediaserver_service-test libaudio_rust-test
     python Meta\ladybird.py run test-web -f media
     python Meta\ladybird.py run test-web -f audio
     cargo clippy --locked --offline -p libmediadecoders_rust -p mediaserver_service -p videodecoderserver_service --all-targets -- -D warnings
