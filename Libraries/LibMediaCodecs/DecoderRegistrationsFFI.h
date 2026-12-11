@@ -21,6 +21,4 @@ static_assert(sizeof(Media::VideoDecoderRegistration) == 16);
 
 // Returns the set that the function it is named after returns.
 MEDIACODECS_API LadybirdMediaVideoDecoderRegistrations ladybird_media_platform_software_video_decoders();
-// For the unit tests that compare these decoders with their Rust ports.
-MEDIACODECS_API LadybirdMediaVideoDecoderRegistrations ladybird_media_hardware_video_decoders();
 }
