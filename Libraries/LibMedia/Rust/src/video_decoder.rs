@@ -8,6 +8,7 @@
 use crate::coded_frame::CodedFrame;
 use crate::color::color_metadata::ColorMetadata;
 use crate::decoder_error::DecoderErrorOr;
+use crate::video_bitstream_metadata::VideoBitstreamMetadata;
 use crate::video_frame::VideoFrame;
 use ak::time::Duration;
 use libipc_rust::wire::{Decode, Encode};
@@ -44,7 +45,24 @@ pub trait VideoDecoder: Send {
     // callback is called when a decode finishing makes this stop returning true.
     fn has_any_decode_in_progress(&self) -> bool;
 
+    // An H.265 decoder that answers true is given frames, and new configurations with them, whose video parameter sets
+    // declare the base layer alone.
+    fn restricts_to_base_layer(&self) -> bool {
+        false
+    }
+
     fn receive_coded_data(&mut self, coded_frame: &CodedFrame, intent: DecodeIntent) -> DecoderErrorOr<()>;
+    // For a frame whose sender read its bitstream metadata, and restricted it to the base layer if this decoder
+    // restricts to it, for this decoder. A decoder that reads the bitstream itself takes the metadata instead.
+    fn receive_analyzed_coded_data(
+        &mut self,
+        coded_frame: &CodedFrame,
+        bitstream_metadata: &VideoBitstreamMetadata,
+        intent: DecodeIntent,
+    ) -> DecoderErrorOr<()> {
+        let _ = bitstream_metadata;
+        self.receive_coded_data(coded_frame, intent)
+    }
     fn signal_end_of_stream(&mut self);
 
     // Callers may pass the optional target parameter to indicate the timestamp past which they need output. This
