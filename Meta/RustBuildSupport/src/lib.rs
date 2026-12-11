@@ -163,6 +163,33 @@ pub fn has_lagom_library(library_directory: &Path, library: &str) -> bool {
     })
 }
 
+// Links the shared libraries of Ladybird's build in the directory, named by what follows "liblagom-", into the
+// binaries that cargo links for the crate.
+pub fn link_lagom_libraries(library_directory: &Path, libraries: &[&str]) {
+    if env::var("CARGO_CFG_WINDOWS").is_ok() {
+        println!("cargo::rustc-link-search=native={}", library_directory.display());
+        for library in libraries {
+            println!("cargo::rustc-link-lib=dylib=lagom-{library}");
+        }
+        return;
+    }
+
+    // Linked with rustc-link-lib, the libraries would also be linked into the binaries of the crates that depend on
+    // this one, which have no rpath to find them.
+    let linux = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux");
+    println!("cargo::rustc-link-arg=-L{}", library_directory.display());
+    println!("cargo::rustc-link-arg=-Wl,-rpath,{}", library_directory.display());
+    if linux {
+        println!("cargo::rustc-link-arg=-Wl,--no-as-needed");
+    }
+    for library in libraries {
+        println!("cargo::rustc-link-arg=-llagom-{library}");
+    }
+    if linux {
+        println!("cargo::rustc-link-arg=-Wl,--as-needed");
+    }
+}
+
 fn place(source: &Path, destination: &Path) {
     let _ = fs::remove_file(destination);
     #[cfg(unix)]

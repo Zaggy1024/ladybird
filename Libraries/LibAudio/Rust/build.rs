@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use ladybird_build_support::{has_lagom_library, non_empty_environment_path};
+use ladybird_build_support::{has_lagom_library, link_lagom_libraries, non_empty_environment_path};
 use std::env;
 use std::error::Error;
 use std::path::PathBuf;
@@ -42,14 +42,7 @@ fn link_cpp_test_support() {
     }
 
     println!("cargo::rustc-cfg=cpp_audio_test_support");
-    println!("cargo::rustc-link-arg=-L{}", library_directory.display());
-    println!("cargo::rustc-link-arg=-Wl,-rpath,{}", library_directory.display());
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
-        println!("cargo::rustc-link-arg=-Wl,--no-as-needed");
-    }
-    for library in CPP_TEST_SUPPORT_LIBRARIES {
-        println!("cargo::rustc-link-arg=-llagom-{library}");
-    }
+    link_lagom_libraries(&library_directory, &CPP_TEST_SUPPORT_LIBRARIES);
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
