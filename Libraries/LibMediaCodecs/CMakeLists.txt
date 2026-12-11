@@ -35,7 +35,6 @@ set(SOURCES
     FFmpeg/FFmpegDecoderShim.cpp
     FFmpeg/FFmpegFunctions.cpp
     FFmpeg/FFmpegHelpers.cpp
-    FFmpeg/FFmpegVideoDecoder.cpp
     FFmpeg/FFmpegVideoEncoder.cpp
     FFmpeg/MallocTuning.cpp
     FFmpeg/VideoFramesAwaitingOutput.cpp
