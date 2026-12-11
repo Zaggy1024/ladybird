@@ -22,7 +22,7 @@ if (NOT DEFINED CACHE{RUST_TARGET_TRIPLE})
 endif()
 
 # Compiler flags shared by Rust libraries, binaries, and tests.
-set(RUSTC_TARGET_FLAGS -Dwarnings ${RUSTC_TARGET_CPU_FLAGS} ${RUSTC_TARGET_FRAME_POINTER_FLAGS})
+set(RUSTC_TARGET_FLAGS -Dwarnings -Csymbol-mangling-version=v0 ${RUSTC_TARGET_CPU_FLAGS} ${RUSTC_TARGET_FRAME_POINTER_FLAGS})
 list(JOIN RUSTC_TARGET_FLAGS " " RUSTC_TARGET_FLAGS)
 
 # import_rust_crate(MANIFEST_PATH path/to/Cargo.toml CRATE_NAME name [PANIC_UNWIND] [NO_DEFAULT_FEATURES]
@@ -114,6 +114,11 @@ function(import_rust_crate)
 
     add_rust_crate_initializer(${ARG_CRATE_NAME})
     target_link_libraries(${ARG_CRATE_NAME} INTERFACE $<TARGET_OBJECTS:${ARG_CRATE_NAME}_init>)
+
+    if ((LINUX OR BSD) AND BUILD_SHARED_LIBS)
+        # Otherwise ELF interposition binds the Rust symbols of every binary to the copy that was loaded first.
+        target_link_options(${ARG_CRATE_NAME} INTERFACE "LINKER:--version-script=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/rust_crate_symbols.map")
+    endif()
 
     _rust_crate_link_runtime_libraries(${ARG_CRATE_NAME})
 
