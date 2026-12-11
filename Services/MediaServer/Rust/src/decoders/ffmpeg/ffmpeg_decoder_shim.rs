@@ -87,31 +87,15 @@ impl FFmpegResult {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FFmpegDecoderOptions {
+#[derive(Clone, Copy, Default)]
+pub struct FFmpegDecoderOptions<'a> {
     pub thread_count: u32,
     pub decodes_with_low_delay: bool,
     pub limits_pixel_count: bool,
     pub max_pixel_count: i64,
     pub sets_sample_rate: bool,
     pub sample_rate: u32,
-    pub sets_channel_map: bool,
-    pub channel_map: ChannelMap,
-}
-
-impl Default for FFmpegDecoderOptions {
-    fn default() -> Self {
-        Self {
-            thread_count: 0,
-            decodes_with_low_delay: false,
-            limits_pixel_count: false,
-            max_pixel_count: 0,
-            sets_sample_rate: false,
-            sample_rate: 0,
-            sets_channel_map: false,
-            channel_map: ChannelMap::invalid(),
-        }
-    }
+    pub channel_map: Option<&'a ChannelMap>,
 }
 
 #[repr(C)]
@@ -253,10 +237,10 @@ impl FFmpegAudioFrame {
 const _: () = assert!(size_of::<FFmpegResult>() == 24);
 const _: () = assert!(offset_of!(FFmpegResult, error_code) == 4);
 const _: () = assert!(offset_of!(FFmpegResult, message) == 8);
-const _: () = assert!(size_of::<FFmpegDecoderOptions>() == 48);
+const _: () = assert!(size_of::<FFmpegDecoderOptions>() == 32);
 const _: () = assert!(offset_of!(FFmpegDecoderOptions, max_pixel_count) == 8);
 const _: () = assert!(offset_of!(FFmpegDecoderOptions, sample_rate) == 20);
-const _: () = assert!(offset_of!(FFmpegDecoderOptions, channel_map) == 25);
+const _: () = assert!(offset_of!(FFmpegDecoderOptions, channel_map) == 24);
 const _: () = assert!(size_of::<FFmpegPacket>() == 56);
 const _: () = assert!(offset_of!(FFmpegPacket, decode_timestamp) == 32);
 const _: () = assert!(offset_of!(FFmpegPacket, new_extradata) == 40);
@@ -281,7 +265,7 @@ unsafe extern "C" {
         library: *const CppFFmpegFunctions,
         codec_id: CodecID,
         extradata: ak::Span<'_, u8>,
-        options: *const FFmpegDecoderOptions,
+        options: *const FFmpegDecoderOptions<'_>,
         session: *mut *mut CppFFmpegDecoderSession,
     ) -> FFmpegResult;
     fn ladybird_media_ffmpeg_decoder_destroy(session: *mut CppFFmpegDecoderSession);
@@ -383,7 +367,7 @@ impl FFmpegDecoderSession {
         library: FFmpegLibrary,
         codec_id: CodecID,
         extradata: &[u8],
-        options: &FFmpegDecoderOptions,
+        options: &FFmpegDecoderOptions<'_>,
     ) -> Result<FFmpegDecoderSession, FFmpegResult> {
         let mut session = std::ptr::null_mut();
         // SAFETY: The library is loaded, and the function sets the session if it succeeds.

@@ -56,24 +56,24 @@ struct LadybirdMediaFFmpegResult {
 };
 
 struct LadybirdMediaFFmpegDecoderOptions {
-    u32 thread_count { 0 };
+    u32 thread_count;
     // Slice threading only, and AV_CODEC_FLAG_LOW_DELAY.
-    bool decodes_with_low_delay { false };
-    bool limits_pixel_count { false };
-    i64 max_pixel_count { 0 };
-    bool sets_sample_rate { false };
-    u32 sample_rate { 0 };
-    bool sets_channel_map { false };
-    Audio::ChannelMap channel_map;
+    bool decodes_with_low_delay;
+    bool limits_pixel_count;
+    i64 max_pixel_count;
+    bool sets_sample_rate;
+    u32 sample_rate;
+    // Null unless a channel map is set. It is only read during the call.
+    Audio::ChannelMap const* channel_map;
 };
 
 struct LadybirdMediaFFmpegPacket {
-    LadybirdMediaBytes data {};
-    i64 presentation_timestamp { 0 };
-    bool has_decode_timestamp { false };
-    i64 decode_timestamp { 0 };
+    LadybirdMediaBytes data;
+    i64 presentation_timestamp;
+    bool has_decode_timestamp;
+    i64 decode_timestamp;
     // Attached to the packet as new extradata when it is not empty.
-    LadybirdMediaBytes new_extradata {};
+    LadybirdMediaBytes new_extradata;
 };
 
 enum class LadybirdMediaFFmpegPixelFormat : u8 {
