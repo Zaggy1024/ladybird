@@ -16,10 +16,8 @@ use libmedia_rust::track_type::TrackType;
 use std::sync::Arc;
 
 // Where FFmpeg's decoder is among the audio decoders, which each platform's own decoder comes before.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 const FFMPEG_AUDIO_DECODER_INDEX: usize = 1;
-#[cfg(windows)]
-const FFMPEG_AUDIO_DECODER_INDEX: usize = 2;
 #[cfg(not(any(target_os = "macos", windows)))]
 const FFMPEG_AUDIO_DECODER_INDEX: usize = 0;
 

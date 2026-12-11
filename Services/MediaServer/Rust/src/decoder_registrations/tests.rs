@@ -14,10 +14,8 @@ use libmediadecoders_rust::decoder_registrations::ffmpeg_video_decoders;
 use libmediadecoders_rust::ffi::load_bundled_ffmpeg;
 
 // FFmpeg's audio decoder comes after the platform's, where there is one.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 const FFMPEG_AUDIO_DECODER_INDEX: usize = 1;
-#[cfg(windows)]
-const FFMPEG_AUDIO_DECODER_INDEX: usize = 2;
 #[cfg(not(any(target_os = "macos", windows)))]
 const FFMPEG_AUDIO_DECODER_INDEX: usize = 0;
 

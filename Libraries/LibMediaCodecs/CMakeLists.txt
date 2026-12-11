@@ -67,7 +67,6 @@ if (WIN32)
         FFmpeg/FFmpegHardwareVideoDecoder.cpp
         WindowsMediaFoundation/WindowsChannelMaskFFI.cpp
         WindowsMediaFoundation/WindowsMediaFoundation.cpp
-        WindowsMediaFoundation/WindowsMediaFoundationAudioDecoder.cpp
         WindowsMediaFoundation/WindowsMediaFoundationVideoDecoder.cpp
     )
 endif()
