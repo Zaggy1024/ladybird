@@ -201,3 +201,12 @@ Checked against `windows-0.62.2/src/Windows/Win32/Media/MediaFoundation/mod.rs` 
     python Meta\ladybird.py run test-web -f media
     python Meta\ladybird.py run test-web -f audio
     cargo clippy --locked --offline -p libmediadecoders_rust -p mediaserver_service -p videodecoderserver_service --all-targets -- -D warnings
+
+## WebRTC received audio through the Rust decoder (commits `4c96bdaf24a`, `3707dc19f12`, `f777e46c739`)
+
+| Commit | File | What changed | Verify |
+|---|---|---|---|
+| `4c96bdaf24a` | `Libraries/LibMediaClient/Rust/{Cargo.toml,build.rs,src/ffi.rs}`, `Libraries/LibWeb/MediaClient/AudioDecoder.{h,cpp}` | `libmediaclient_rust` (in LibWeb's archive) now depends on `libmediadecoders_rust` with `default-features = false`; four `media_client_audio_decoder_*` exports; the cbindgen header forward-declares `Audio::SampleSpecification` and `Media::AudioBlock`. The `WEB_API` facade `MediaClient::AudioDecoder` calls them. | LibWeb links (the shim's `ladybird_media_ffmpeg_*` come from `lagom-mediacodecs.dll`, which LibWeb links); WebContent's DLL exports the facade. |
+| `4c96bdaf24a` | `Libraries/LibMediaCodecs/Rust/{Cargo.toml,src/lib.rs}` | New default feature `platform-decoders` gates `windows_media_foundation` (and the macOS modules and `decoder_registrations`). LibWeb's copy is built without it, so the WMF audio decoder, `STARTED` and `TRANSFORM_IS_AVAILABLE` are not in LibWeb. MediaServer and VideoDecoderServer still get it by default. | `cargo clippy -p libmediadecoders_rust --no-default-features --all-targets -- -D warnings` on Windows (cross-checked from macOS, clean); MediaServer still decodes AAC with Media Foundation. |
+| `3707dc19f12` | `Libraries/LibWeb/WebRTC/RTCPeerConnection.{h,cpp}` | Received PCMU/PCMA/Opus decode through the facade (Rust FFmpeg decoder, bundled FFmpeg). | `python Meta\ladybird.py run test-web -f WebRTC` (`media-element-playback.html` and `audio-loopback.html` fail if decoding breaks). |
+| `f777e46c739` | `Libraries/LibMediaCodecs/{FFmpeg/FFmpegAudioDecoder.*,AudioDecoder.h,AudioDiscardIntervals.*,Codecs/AAC.*}`, `Tests/LibMedia/*` | C++ FFmpeg audio decoder, AudioDecoder interface, AudioDiscardIntervals, AAC SBR parser/record builder and their tests removed. | `TestLibMedia` builds under ClangCL. |
