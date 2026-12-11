@@ -7,6 +7,7 @@
 #include <AK/AnyOf.h>
 #include <AK/Debug.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/Once.h>
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/ScopeGuard.h>
@@ -119,11 +120,13 @@ static OwnPtr<SystemFFmpeg> load_preferred_library()
 }
 
 static NeverDestroyed<Optional<OwnPtr<SystemFFmpeg>>> s_library;
+static NeverDestroyed<OnceFlag> s_library_load_once;
 
 void SystemFFmpeg::load()
 {
-    if (!s_library->has_value())
+    call_once(*s_library_load_once, [] {
         *s_library = load_preferred_library();
+    });
 }
 
 SystemFFmpeg const* SystemFFmpeg::the()
