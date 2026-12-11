@@ -20,8 +20,7 @@ thread_local! {
 }
 
 fn terminate_immediately(status: i32) {
-    // SAFETY: _exit() takes no pointers, and ends the process at once.
-    unsafe { libc::_exit(status) }
+    libcore_rust::process::terminate_immediately(status)
 }
 
 // Software decoders belong in the MediaServer, away from the GPU access this process will have. These are only for

@@ -14,7 +14,6 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 ak = { path = "../../../AK/Rust" }
 ladybird_allocator = { path = "../../../Libraries/RustAllocator", optional = true }
-libc = "0.2"
 libcore_rust = { path = "../../../Libraries/LibCore/Rust" }
 libipc_rust = { path = "../../../Libraries/LibIPC/Rust" }
 libmedia_rust = { path = "../../../Libraries/LibMedia/Rust" }

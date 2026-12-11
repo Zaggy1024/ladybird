@@ -19,8 +19,7 @@ use libipc_rust::transport::TransportCallback;
 use std::sync::Arc;
 
 fn terminate_immediately(status: i32) {
-    // SAFETY: _exit() takes no pointers, and ends the process at once.
-    unsafe { libc::_exit(status) }
+    libcore_rust::process::terminate_immediately(status)
 }
 
 fn create_audio_output_factory(audio_output_session: &Arc<OutputSession>) -> Arc<AudioOutputFactory> {
