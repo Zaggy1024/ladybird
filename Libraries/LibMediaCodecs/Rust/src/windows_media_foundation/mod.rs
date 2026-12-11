@@ -23,6 +23,9 @@ use windows::core::GUID;
 
 pub mod windows_media_foundation_audio_decoder;
 
+#[cfg(all(test, cpp_media_libraries))]
+mod differential_check;
+
 // Media Foundation counts time in units of 100 nanoseconds.
 const NANOSECONDS_PER_SAMPLE_TIME_UNIT: i64 = 100;
 
