@@ -115,6 +115,12 @@ function(import_rust_crate)
     add_rust_crate_initializer(${ARG_CRATE_NAME})
     target_link_libraries(${ARG_CRATE_NAME} INTERFACE $<TARGET_OBJECTS:${ARG_CRATE_NAME}_init>)
 
+    if ((LINUX OR BSD) AND BUILD_SHARED_LIBS)
+        # NB: Keep each binary's copy of the Rust standard library and allocator out of its dynamic symbol table, as ELF
+        #     interposition would bind the other copies in the process to it. #[no_mangle] entry points stay exported.
+        target_link_options(${ARG_CRATE_NAME} INTERFACE "LINKER:--version-script=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/rust_crate_symbols.map")
+    endif()
+
     _rust_crate_link_runtime_libraries(${ARG_CRATE_NAME})
 
     # The archive on its own, without the initializer and the kept symbols of the library that imports the crate, for a
