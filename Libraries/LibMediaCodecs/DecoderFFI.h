@@ -9,18 +9,10 @@
 #include <AK/SharedMemoryValue.h>
 #include <AK/Time.h>
 #include <AK/Types.h>
-#include <LibMediaCodecs/CodecID.h>
+#include <LibMediaCodecs/Color/ColorMetadata.h>
 #include <LibMediaCodecs/DecoderError.h>
 #include <LibMediaCodecs/Export.h>
-#include <LibMediaCodecs/FrameFlags.h>
-#include <LibMediaCodecs/VideoBitstreamMetadata.h>
 #include <LibMediaCodecs/VideoFramePool.h>
-
-namespace Media::Codecs {
-
-class VideoBitstreamMetadataTracker;
-
-}
 
 // What Rust calls in LibMediaCodecs. Libraries/LibMediaCodecs/Rust/src/ffi.rs declares the same structures and functions.
 
@@ -40,37 +32,6 @@ using LadybirdMediaReceiveBytes = void (*)(void* context, u8 const* data, size_t
 struct LadybirdMediaError {
     i32 code;
     LadybirdMediaBytes string_literal;
-};
-
-// A Media::VideoBitstreamMetadata, whose coding-independent code points are left unspecified.
-struct LadybirdMediaBitstreamMetadata {
-    bool has_mastering_display_color_volume { false };
-    bool has_content_light_level_information { false };
-    bool has_maximum_scene_luminance { false };
-    bool has_declared_alpha_type { false };
-    Gfx::AlphaType declared_alpha_type { Gfx::AlphaType::Premultiplied };
-    Gfx::AlphaType alpha_type_of_configuration { Gfx::AlphaType::Unpremultiplied };
-    Media::MasteringDisplayColorVolume mastering_display_color_volume;
-    Media::ContentLightLevelInformation content_light_level_information;
-    float maximum_scene_luminance { 0 };
-};
-
-struct LadybirdMediaCodedFrame {
-    LadybirdMediaDuration presentation_timestamp;
-    LadybirdMediaDuration decode_timestamp;
-    LadybirdMediaDuration duration;
-    LadybirdMediaDuration leading_discard;
-    LadybirdMediaDuration trailing_discard;
-    LadybirdMediaBytes data {};
-    LadybirdMediaBytes new_codec_configuration {};
-    // Empty for a frame that has none.
-    LadybirdMediaBytes alpha_data {};
-    // Zero for a frame that has none.
-    float maximum_scene_luminance { 0 };
-    Media::CodecID codec_id { Media::CodecID::Unknown };
-    Media::FrameFlags flags { Media::FrameFlags::None };
-    bool has_new_codec_configuration { false };
-    LadybirdMediaBitstreamMetadata bitstream_metadata {};
 };
 
 struct LadybirdMediaColorMetadata {
@@ -126,12 +87,6 @@ MEDIACODECS_API void ladybird_media_video_frame_pool_set_slot_freed_callback(Med
 // Returns whether it acquired a slot, which it then describes.
 MEDIACODECS_API bool ladybird_media_video_frame_pool_try_acquire(Media::VideoFramePool*, size_t byte_count, LadybirdMediaVideoFramePoolSlot*);
 MEDIACODECS_API void ladybird_media_video_frame_pool_shed_storage(Media::VideoFramePool*);
-
-// The C++ tracker of bitstream metadata, which MediaServer's tests compare the Rust one with.
-MEDIACODECS_API Media::Codecs::VideoBitstreamMetadataTracker* ladybird_media_video_bitstream_metadata_tracker_create(Media::CodecID, LadybirdMediaBytes configuration);
-MEDIACODECS_API void ladybird_media_video_bitstream_metadata_tracker_destroy(Media::Codecs::VideoBitstreamMetadataTracker*);
-MEDIACODECS_API void ladybird_media_video_bitstream_metadata_tracker_apply_coded_frame(Media::Codecs::VideoBitstreamMetadataTracker*, LadybirdMediaCodedFrame const*, LadybirdMediaBitstreamMetadata*);
-MEDIACODECS_API void ladybird_media_video_bitstream_metadata_tracker_forget_stream(Media::Codecs::VideoBitstreamMetadataTracker*);
 }
 
 namespace Media {
@@ -141,8 +96,6 @@ MEDIACODECS_API LadybirdMediaError to_ffi_error(Error const&);
 MEDIACODECS_API DecoderError* to_ffi_decoder_error(DecoderError&&);
 
 MEDIACODECS_API ColorMetadata color_metadata_from_ffi(LadybirdMediaColorMetadata const&);
-MEDIACODECS_API VideoBitstreamMetadata bitstream_metadata_from_ffi(LadybirdMediaBitstreamMetadata const&);
-MEDIACODECS_API LadybirdMediaBitstreamMetadata bitstream_metadata_to_ffi(VideoBitstreamMetadata const&);
 MEDIACODECS_API LadybirdMediaColorMetadata color_metadata_to_ffi(ColorMetadata const&);
 
 }
