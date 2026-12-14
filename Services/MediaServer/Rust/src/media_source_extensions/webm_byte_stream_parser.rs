@@ -23,7 +23,7 @@ use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::insertion_ordered_map::InsertionOrderedMap;
 use libmedia_rust::media_stream::{MediaStreamCursor, StreamSeekMode};
 use libmedia_rust::track::Track;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
@@ -41,7 +41,7 @@ struct MediaSegmentParsingData {
 pub struct WebMByteStreamParser {
     segment_information: Option<SegmentInformation>,
     track_entries: TrackEntries,
-    tracks_needing_codec_configuration: HashSet<u64>,
+    track_parsing_states: HashMap<u64, TrackParsingState>,
     track_block_contexts: TrackBlockContexts,
 
     video_tracks: Vec<Track>,
@@ -50,6 +50,12 @@ pub struct WebMByteStreamParser {
 
     current_media_segment_data: Option<MediaSegmentParsingData>,
     cluster_has_been_read: bool,
+}
+
+#[derive(Default)]
+struct TrackParsingState {
+    needs_codec_configuration: bool,
+    frame_waiting_for_duration: Option<CodedFrame>,
 }
 
 fn codec_id_for_track(track_entries: &TrackEntries, track_number: u64) -> CodecID {
@@ -194,7 +200,10 @@ impl WebMByteStreamParser {
             tracks_for_type.push(track_from_track_entry(track_entry, is_first_of_type));
             self.track_block_contexts
                 .insert(track_number, TrackBlockContext::from_track_entry(track_entry));
-            self.tracks_needing_codec_configuration.insert(track_number);
+            self.track_parsing_states
+                .entry(track_number)
+                .or_default()
+                .needs_codec_configuration = true;
         }
 
         self.current_media_segment_data = None;
@@ -252,7 +261,7 @@ fn try_read_cluster_header(
 struct BlockReadingState<'a> {
     segment_information: &'a SegmentInformation,
     track_entries: &'a TrackEntries,
-    tracks_needing_codec_configuration: &'a mut HashSet<u64>,
+    track_parsing_states: &'a mut HashMap<u64, TrackParsingState>,
     track_block_contexts: &'a mut TrackBlockContexts,
     media_segment_data: &'a mut MediaSegmentParsingData,
     result: &'a mut ParseMediaSegmentResult,
@@ -331,8 +340,9 @@ fn try_read_block(
 
         // Every decode sequence begins with the track's configuration, so that a decoder can be created
         // for the frame that starts it.
+        let track_parsing_state = state.track_parsing_states.entry(block.track_number()).or_default();
         let mut codec_configuration: Option<Box<[u8]>> = None;
-        if state.tracks_needing_codec_configuration.remove(&block.track_number()) {
+        if std::mem::take(&mut track_parsing_state.needs_codec_configuration) {
             codec_configuration = Some(Box::from(codec_initialization_data_for_track(
                 state.track_entries,
                 block.track_number(),
@@ -352,10 +362,25 @@ fn try_read_block(
         if let Some(alpha_data) = alpha_data {
             coded_frame.set_alpha_data(alpha_data);
         }
-        state.result.coded_frames.push(DemuxedCodedFrame {
-            track_number: block.track_number(),
-            coded_frame,
-        });
+
+        if let Some(mut waiting_frame) = track_parsing_state.frame_waiting_for_duration.take() {
+            let time_delta = timestamp - waiting_frame.presentation_timestamp();
+            if time_delta > Duration::zero() {
+                waiting_frame.set_duration(time_delta);
+            }
+            state.result.coded_frames.push(DemuxedCodedFrame {
+                track_number: block.track_number(),
+                coded_frame: waiting_frame,
+            });
+        }
+        if block.duration().is_none() {
+            track_parsing_state.frame_waiting_for_duration = Some(coded_frame);
+        } else {
+            state.result.coded_frames.push(DemuxedCodedFrame {
+                track_number: block.track_number(),
+                coded_frame,
+            });
+        }
         return Ok(ControlFlow::Continue(()));
     }
 
@@ -503,7 +528,7 @@ impl ByteStreamParser for WebMByteStreamParser {
         let mut state = BlockReadingState {
             segment_information,
             track_entries: &self.track_entries,
-            tracks_needing_codec_configuration: &mut self.tracks_needing_codec_configuration,
+            track_parsing_states: &mut self.track_parsing_states,
             track_block_contexts: &mut self.track_block_contexts,
             media_segment_data: self.current_media_segment_data.as_mut().unwrap(),
             result: &mut result,
@@ -560,9 +585,28 @@ impl ByteStreamParser for WebMByteStreamParser {
 
     fn reset_parser_state(&mut self) {
         self.current_media_segment_data = None;
+        for track_parsing_state in self.track_parsing_states.values_mut() {
+            track_parsing_state.frame_waiting_for_duration = None;
+        }
         for context in self.track_block_contexts.values_mut() {
             context.packet_duration_parser.reset();
         }
+    }
+
+    fn take_withheld_coded_frames(&mut self) -> Vec<DemuxedCodedFrame> {
+        let mut coded_frames: Vec<DemuxedCodedFrame> = self
+            .track_parsing_states
+            .iter_mut()
+            .filter_map(|(track_number, track_parsing_state)| {
+                let coded_frame = track_parsing_state.frame_waiting_for_duration.take()?;
+                Some(DemuxedCodedFrame {
+                    track_number: *track_number,
+                    coded_frame,
+                })
+            })
+            .collect();
+        coded_frames.sort_by_key(|demuxed_frame| demuxed_frame.track_number);
+        coded_frames
     }
 
     fn container_id(&self) -> ContainerID {

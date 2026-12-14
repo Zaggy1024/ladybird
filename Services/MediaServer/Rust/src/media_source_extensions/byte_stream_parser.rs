@@ -41,6 +41,10 @@ pub trait ByteStreamParser: Send {
     fn parse_initialization_segment(&mut self, cursor: &mut dyn MediaStreamCursor) -> DecoderErrorOr<()>;
     fn parse_media_segment(&mut self, cursor: &mut dyn MediaStreamCursor) -> DecoderErrorOr<ParseMediaSegmentResult>;
     fn reset_parser_state(&mut self);
+    // Complete coded frames that parsing has not returned yet, because they wait for something later in the stream.
+    fn take_withheld_coded_frames(&mut self) -> Vec<DemuxedCodedFrame> {
+        Vec::new()
+    }
 
     fn container_id(&self) -> ContainerID;
 

@@ -284,3 +284,139 @@ fn vp9_in_webm_parses_to_the_reference_values() {
 
     assert_eq!(parse_every_coded_frame("./vp9_in_webm.webm").len(), 76);
 }
+
+// The same initialization segment, with the VP9 track's DefaultDuration overwritten by a Void element of the same size.
+fn vp9_in_webm_initialization_segment_without_a_default_duration() -> Vec<u8> {
+    let mut data = vp9_in_webm_initialization_segment();
+    let default_duration = [0x23, 0xe3, 0x83, 0x84];
+    let offset = data
+        .windows(default_duration.len())
+        .position(|window| window == default_duration)
+        .unwrap();
+    data[offset..offset + 8].copy_from_slice(&[0xec, 0x86, 0, 0, 0, 0, 0, 0]);
+    data
+}
+
+// A keyframe at an offset from the timecode of its cluster, with four bytes of data, which Opus reads as a 10ms packet.
+fn simple_block_element_at(track_number: u8, timestamp_offset: i16) -> Vec<u8> {
+    let [offset_high, offset_low] = timestamp_offset.to_be_bytes();
+    let mut element = vec![0xa3, 0x88, 0x80 | track_number, offset_high, offset_low, 0x80];
+    element.extend_from_slice(&[0x00, 0x00, 0x00, 0x00]);
+    element
+}
+
+fn append_cluster_of_blocks(data: &mut Vec<u8>, timecode: u64, blocks: &[(u8, i16)]) {
+    let mut contents = timecode_element(timecode);
+    for &(track_number, timestamp_offset) in blocks {
+        contents.extend(simple_block_element_at(track_number, timestamp_offset));
+    }
+    append_cluster(data, contents.len() as u64, &contents);
+}
+
+fn timestamps_and_durations(coded_frames: &[DemuxedCodedFrame]) -> Vec<(u64, Duration, Duration)> {
+    coded_frames
+        .iter()
+        .map(|demuxed_frame| {
+            (
+                demuxed_frame.track_number,
+                demuxed_frame.coded_frame.presentation_timestamp(),
+                demuxed_frame.coded_frame.duration(),
+            )
+        })
+        .collect()
+}
+
+fn parse_every_media_segment(parser: &mut WebMByteStreamParser, data: &[u8]) -> Vec<ParseMediaSegmentResult> {
+    let mut cursor = ReadonlyBytesCursor::new(data);
+    parser.skip_ignored_bytes(&mut cursor).unwrap();
+    parser.parse_initialization_segment(&mut cursor).unwrap();
+    let mut results = Vec::new();
+    while cursor.position() < data.len() {
+        parser.skip_ignored_bytes(&mut cursor).unwrap();
+        assert!(parser.sniff_segment_type(&mut cursor).unwrap() == SegmentType::MediaSegment);
+        results.push(parser.parse_media_segment(&mut cursor).unwrap());
+    }
+    results
+}
+
+const OPUS_CODEC_DELAY: Duration = Duration::from_nanoseconds(6_500_000);
+
+#[test]
+fn a_block_without_a_duration_lasts_until_the_next_block_of_its_track() {
+    let mut data = vp9_in_webm_initialization_segment_without_a_default_duration();
+    append_cluster_of_blocks(&mut data, 0, &[(2, 0), (1, 0), (2, 10), (1, 40)]);
+    let mut parser = WebMByteStreamParser::new();
+
+    let results = parse_every_media_segment(&mut parser, &data);
+    assert_eq!(
+        timestamps_and_durations(&results[0].coded_frames),
+        [
+            (2, Duration::zero() - OPUS_CODEC_DELAY, Duration::from_milliseconds(10)),
+            (
+                2,
+                Duration::from_milliseconds(10) - OPUS_CODEC_DELAY,
+                Duration::from_milliseconds(10)
+            ),
+            (1, Duration::zero(), Duration::from_milliseconds(40)),
+        ]
+    );
+    // The last block has no next block to end it.
+    assert_eq!(
+        timestamps_and_durations(&parser.take_withheld_coded_frames()),
+        [(1, Duration::from_milliseconds(40), Duration::zero())]
+    );
+    assert!(parser.take_withheld_coded_frames().is_empty());
+}
+
+#[test]
+fn a_block_without_a_duration_waits_for_the_next_block_of_its_track_in_a_later_cluster() {
+    let mut data = vp9_in_webm_initialization_segment_without_a_default_duration();
+    append_cluster_of_blocks(&mut data, 0, &[(2, 0), (1, 0)]);
+    append_cluster_of_blocks(&mut data, 33, &[(2, 0), (1, 0)]);
+    let mut parser = WebMByteStreamParser::new();
+
+    let results = parse_every_media_segment(&mut parser, &data);
+    assert_eq!(
+        timestamps_and_durations(&results[0].coded_frames),
+        [(2, Duration::zero() - OPUS_CODEC_DELAY, Duration::from_milliseconds(10))]
+    );
+    assert_eq!(
+        timestamps_and_durations(&results[1].coded_frames),
+        [
+            (
+                2,
+                Duration::from_milliseconds(33) - OPUS_CODEC_DELAY,
+                Duration::from_milliseconds(10)
+            ),
+            (1, Duration::zero(), Duration::from_milliseconds(33)),
+        ]
+    );
+}
+
+#[test]
+fn a_block_with_a_default_duration_is_not_withheld() {
+    let mut data = vp9_in_webm_initialization_segment();
+    append_cluster_of_blocks(&mut data, 0, &[(2, 0), (1, 0)]);
+    let mut parser = WebMByteStreamParser::new();
+
+    let results = parse_every_media_segment(&mut parser, &data);
+    assert_eq!(
+        timestamps_and_durations(&results[0].coded_frames),
+        [
+            (2, Duration::zero() - OPUS_CODEC_DELAY, Duration::from_milliseconds(10)),
+            (1, Duration::zero(), Duration::from_milliseconds(40)),
+        ]
+    );
+    assert!(parser.take_withheld_coded_frames().is_empty());
+}
+
+#[test]
+fn resetting_the_parser_state_discards_a_withheld_block() {
+    let mut data = vp9_in_webm_initialization_segment_without_a_default_duration();
+    append_cluster_of_blocks(&mut data, 0, &[(2, 0), (1, 0)]);
+    let mut parser = WebMByteStreamParser::new();
+
+    parse_every_media_segment(&mut parser, &data);
+    parser.reset_parser_state();
+    assert!(parser.take_withheld_coded_frames().is_empty());
+}

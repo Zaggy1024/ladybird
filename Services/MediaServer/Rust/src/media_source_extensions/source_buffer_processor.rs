@@ -573,6 +573,9 @@ impl SourceBufferProcessor {
         if self.append_state == AppendState::ParsingMediaSegment {
             // FIXME: Process any complete coded frames
         }
+        // AD-HOC: The coded frames that the parser withheld are complete, so they are processed before the parser's
+        //         state is discarded, whatever the [[append state]].
+        self.process_coded_frames_withheld_by_parser();
 
         if let Some(parser) = &mut self.parser {
             parser.reset_parser_state();
@@ -1277,7 +1280,23 @@ impl SourceBufferProcessor {
         }
     }
 
+    fn process_coded_frames_withheld_by_parser(&mut self) {
+        let Some(parser) = &mut self.parser else {
+            return;
+        };
+        let mut coded_frames = parser.take_withheld_coded_frames();
+        if coded_frames.is_empty() {
+            return;
+        }
+        let _change_batch = ChangeBatch::new(self.demuxer.clone());
+        self.run_coded_frame_processing(&mut coded_frames);
+    }
+
     fn set_reached_end_of_stream(&mut self, reached: bool) {
+        // Nothing more will be appended to give the withheld frames their durations.
+        if reached {
+            self.process_coded_frames_withheld_by_parser();
+        }
         let Some(demuxer) = &self.demuxer else {
             return;
         };
