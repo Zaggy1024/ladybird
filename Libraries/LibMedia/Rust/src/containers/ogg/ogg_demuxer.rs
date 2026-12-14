@@ -1575,7 +1575,7 @@ impl DemuxerTrackReader for OggTrackReader {
                 link_end_position,
                 stream_serial_number,
                 &identification,
-                target_units.wrapping_add(1),
+                target_units.saturating_add(1),
                 &anchors,
                 self.tail_anchor,
             )?;
