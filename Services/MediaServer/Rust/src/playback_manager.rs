@@ -1710,7 +1710,8 @@ impl PlaybackManagerCore {
         if ranges.is_empty() {
             return Some(Duration::zero());
         }
-        Some(ranges.highest_end_time())
+        // The current time stops at the duration, so an end past the duration would never be reached.
+        Some(min(ranges.highest_end_time(), self.duration()))
     }
 
     pub(crate) fn combined_pipeline_status(&self, current_time: ReadCurrentTimeFromStateHandler<'_>) -> PipelineStatus {
