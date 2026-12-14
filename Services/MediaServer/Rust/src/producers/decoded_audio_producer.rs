@@ -936,6 +936,7 @@ impl ThreadData {
         }
 
         let mut timestamp;
+        let mut continues_after_held_output;
         let mut last_block = AudioBlock::default();
 
         loop {
@@ -951,7 +952,9 @@ impl ThreadData {
                 }
                 self.demuxer_track_control.reset_blocking_reads_aborted_for_track();
 
-                if seek_reason == SeekReason::DecoderResetNeeded && !seek_was_externally_requested {
+                continues_after_held_output =
+                    seek_reason == SeekReason::DecoderResetNeeded && !seek_was_externally_requested;
+                if continues_after_held_output {
                     timestamp = state.consumed_media_time_end;
                     if let Some(tail) = state.queue.back() {
                         timestamp = tail.media_time_end();
@@ -1068,7 +1071,10 @@ impl ThreadData {
                         return;
                     }
 
-                    last_block.copy_from(&current_block);
+                    // Output from before the target has been queued already when decoding continues after it.
+                    if !continues_after_held_output {
+                        last_block.copy_from(&current_block);
+                    }
 
                     new_seek_id = self.seek_id.load(Ordering::SeqCst);
                 }

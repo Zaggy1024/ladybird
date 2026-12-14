@@ -21,7 +21,7 @@ use libmedia_rust::media_stream::MediaStream;
 use libmedia_rust::seek_mode::SeekMode;
 use libmedia_rust::track_type::TrackType;
 use libmediadecoders_rust::ffi::load_bundled_ffmpeg;
-use state_losing_audio_decoder::{AudioDecoderStateLoss, StateLosingAudioDecoder};
+use state_losing_audio_decoder::{AudioDecoderStateLoss, GapAfterTheLoss, StateLosingAudioDecoder};
 use std::sync::atomic::AtomicUsize;
 
 mod state_losing_audio_decoder;
@@ -315,6 +315,43 @@ fn blocks_held_when_the_decoder_loses_its_state_stay_available() {
     assert_eq!(
         ranges.last().unwrap().end_frame_index,
         uninterrupted_ranges.last().unwrap().end_frame_index
+    );
+}
+
+// A restarted decoder may leave a gap after the held blocks, in which case the block before the gap is one of them.
+#[test]
+fn a_block_held_when_the_decoder_loses_its_state_is_not_queued_again() {
+    let _installed_decoders = install_decoders();
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let time_limit = Duration::from_seconds(5);
+    let uninterrupted_ranges = take_blocks_to_the_end_of_stream(
+        &*create_started_audio_producer(&event_loop, "test-webm-xiph-lacing.mka"),
+        &event_loop,
+        time_limit,
+    )
+    .unwrap();
+
+    const BLOCKS_BEFORE_THE_LOSS: usize = 3;
+    const GAP_FRAME_COUNT: i64 = 16;
+    let held_end_frame_index = uninterrupted_ranges[BLOCKS_BEFORE_THE_LOSS - 1].end_frame_index;
+    let state_loss = AudioDecoderStateLoss::new_with_gap_after_the_loss(
+        BLOCKS_BEFORE_THE_LOSS,
+        Some(GapAfterTheLoss {
+            after_frame_index: held_end_frame_index,
+            frame_count: GAP_FRAME_COUNT,
+        }),
+    );
+    StateLosingAudioDecoder::set_state_loss_for_new_decoders(Some(state_loss.clone()));
+    let _stop_losing_state = ScopeGuard::new(|| StateLosingAudioDecoder::set_state_loss_for_new_decoders(None));
+    let producer = create_started_audio_producer(&event_loop, "test-webm-xiph-lacing.mka");
+    state_loss.resume_decoding();
+
+    let ranges = take_blocks_to_the_end_of_stream(&*producer, &event_loop, time_limit).unwrap();
+    assert!(ranges.len() > BLOCKS_BEFORE_THE_LOSS);
+    assert_eq!(ranges[BLOCKS_BEFORE_THE_LOSS - 1].end_frame_index, held_end_frame_index);
+    assert_eq!(
+        ranges[BLOCKS_BEFORE_THE_LOSS].first_frame_index,
+        held_end_frame_index + GAP_FRAME_COUNT
     );
 }
 

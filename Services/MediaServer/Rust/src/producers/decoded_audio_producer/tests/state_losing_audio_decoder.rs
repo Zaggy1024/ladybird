@@ -23,6 +23,15 @@ struct AudioDecoderStateLossState {
     state_was_lost: bool,
     holds_decoding: bool,
     decoding_is_held: bool,
+    gap_was_left: bool,
+}
+
+// Has the blocks written after the loss leave a gap after a frame, by stamping the block that reaches past that frame
+// as starting after the gap.
+#[derive(Clone, Copy)]
+pub struct GapAfterTheLoss {
+    pub after_frame_index: i64,
+    pub frame_count: i64,
 }
 
 // Tells a StateLosingAudioDecoder when to lose its state, and holds the decoding that follows until the test resumes
@@ -31,19 +40,29 @@ pub struct AudioDecoderStateLoss {
     mutex: Mutex<AudioDecoderStateLossState>,
     state_changed: Condvar,
     block_index_that_loses_state: usize,
+    gap_after_the_loss: Option<GapAfterTheLoss>,
 }
 
 impl AudioDecoderStateLoss {
     pub fn new(block_index_that_loses_state: usize) -> Arc<Self> {
+        Self::new_with_gap_after_the_loss(block_index_that_loses_state, None)
+    }
+
+    pub fn new_with_gap_after_the_loss(
+        block_index_that_loses_state: usize,
+        gap_after_the_loss: Option<GapAfterTheLoss>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             mutex: Mutex::new(AudioDecoderStateLossState {
                 written_block_count: 0,
                 state_was_lost: false,
                 holds_decoding: true,
                 decoding_is_held: false,
+                gap_was_left: false,
             }),
             state_changed: Condvar::new(),
             block_index_that_loses_state,
+            gap_after_the_loss,
         })
     }
 
@@ -71,6 +90,7 @@ static STATE_LOSS_FOR_NEW_DECODERS: Mutex<Option<Arc<AudioDecoderStateLoss>>> = 
 pub struct StateLosingAudioDecoder {
     state_loss: Arc<AudioDecoderStateLoss>,
     inner: Box<dyn AudioDecoder>,
+    end_frame_index_since_flush: i64,
 }
 
 impl StateLosingAudioDecoder {
@@ -115,7 +135,11 @@ impl StateLosingAudioDecoder {
         for registration in audio_decoders() {
             let inner = registration.create(codec_id, sample_specification, codec_initialization_data);
             if let Ok(inner) = inner {
-                return Ok(Box::new(StateLosingAudioDecoder { state_loss, inner }));
+                return Ok(Box::new(StateLosingAudioDecoder {
+                    state_loss,
+                    inner,
+                    end_frame_index_since_flush: i64::MIN,
+                }));
             }
         }
         Err(DecoderError::with_description(
@@ -156,11 +180,25 @@ impl AudioDecoder for StateLosingAudioDecoder {
         self.inner.write_next_block(block)?;
         let mut state = self.state_loss.mutex.lock().unwrap();
         state.written_block_count += 1;
+        // A block stamped before the end of the block before it is moved to that end by whoever is decoding.
+        if block.first_frame_index() < self.end_frame_index_since_flush {
+            block.set_first_frame_index(self.end_frame_index_since_flush);
+        }
+        if state.state_was_lost
+            && !state.gap_was_left
+            && let Some(gap) = self.state_loss.gap_after_the_loss
+            && block.end_frame_index() > gap.after_frame_index
+        {
+            block.set_first_frame_index(gap.after_frame_index + gap.frame_count);
+            state.gap_was_left = true;
+        }
+        self.end_frame_index_since_flush = block.end_frame_index();
         Ok(())
     }
 
     fn flush(&mut self) {
         self.inner.flush();
+        self.end_frame_index_since_flush = i64::MIN;
     }
 
     fn name(&self) -> String {
