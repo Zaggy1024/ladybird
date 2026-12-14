@@ -622,7 +622,7 @@ impl StreamIdentification {
             return frame_count;
         }
         if self.codec_id == CodecID::Opus {
-            return granule_position.wrapping_sub(i64::from(self.opus_pre_skip));
+            return granule_position.saturating_sub(i64::from(self.opus_pre_skip)).max(0);
         }
         granule_position
     }

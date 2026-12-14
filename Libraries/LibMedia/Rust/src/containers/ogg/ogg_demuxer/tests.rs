@@ -417,6 +417,20 @@ fn demuxer_leaves_opus_pre_skip_out_and_trims_the_last_packet() {
 }
 
 #[test]
+fn opus_granule_positions_within_the_pre_skip_end_at_the_start() {
+    let mut packet = [0u8; 19];
+    packet[..8].copy_from_slice(b"OpusHead");
+    packet[8] = 1;
+    packet[9] = 1;
+    packet[10..12].copy_from_slice(&(OPUS_PRE_SKIP as u16).to_le_bytes());
+    let identification = identify_stream(&packet).unwrap().unwrap();
+
+    assert_eq!(identification.end_units_of_granule_position(0), 0);
+    assert_eq!(identification.end_units_of_granule_position(OPUS_PRE_SKIP - 1), 0);
+    assert_eq!(identification.end_units_of_granule_position(OPUS_PRE_SKIP + 960), 960);
+}
+
+#[test]
 fn demuxer_reads_theora_frames_and_their_keyframes() {
     let demuxer = demuxer_for(&read_fixture("Ogg/theora_vorbis_10fps.ogg")).unwrap();
     let (_track, mut reader) = track_of_type(&*demuxer, TrackType::Video);
