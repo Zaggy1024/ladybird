@@ -203,3 +203,24 @@ fn h265_passes_non_reference_frames_carrying_parameter_sets() {
     )));
     assert!(detector.frame_is_non_reference(&coded_frame(CodecID::H265, &[&H265_TRAIL_N_SLICE], None)));
 }
+
+#[test]
+fn h264_frames_without_a_configuration_record_are_read_in_the_format_of_annex_b() {
+    let annex_b_frame = |nal_unit: &[u8], configuration: Option<&[u8]>| {
+        let mut data: Vec<u8> = vec![0, 0, 0, 1];
+        data.extend_from_slice(nal_unit);
+        CodedFrame::new(
+            CodecID::H264,
+            Duration::zero(),
+            Duration::zero(),
+            Duration::zero(),
+            FrameFlags::None,
+            data.into_boxed_slice(),
+            configuration.map(Box::<[u8]>::from),
+        )
+    };
+    let mut detector = NonReferenceFrameDetector::default();
+    assert!(!detector.frame_is_non_reference(&annex_b_frame(&H264_IDR_SLICE, Some(&[]))));
+    assert!(!detector.frame_is_non_reference(&annex_b_frame(&H264_REFERENCE_SLICE, None)));
+    assert!(detector.frame_is_non_reference(&annex_b_frame(&H264_NON_REFERENCE_SLICE, None)));
+}
