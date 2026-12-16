@@ -59,13 +59,13 @@ struct ArrivalCountingEventLoop {
 }
 
 impl EventLoop for ArrivalCountingEventLoop {
-    fn post(&self, task: EventLoopTask) {
+    fn post(&self, task: EventLoopTask) -> bool {
         if std::thread::current().id() != self.event_loop.thread() {
             let observed_message_count = self.observed_message_count.load(Ordering::Acquire);
             self.arrived_message_count
                 .store(observed_message_count, Ordering::Release);
         }
-        self.event_loop.post(task);
+        self.event_loop.post(task)
     }
 
     fn post_after(&self, delay: Duration, task: EventLoopTask) {
