@@ -12,6 +12,7 @@ use crate::decoders::registry::tests::lock_installed_decoders_for_test;
 use crate::ipc_types::media_client::Message as ClientMessage;
 use crate::ipc_types::media_server_control::{self, messages as control_messages};
 use crate::ipc_types::media_server_control_client::{self, Message as ControlClientMessage};
+use crate::playback_session::MAXIMUM_SOURCE_BUFFERS;
 use crate::tests::{TimeLimit, read_test_file};
 use ak::time::Duration;
 use libaudio_rust::playback_group_id::PlaybackGroupId;
@@ -558,6 +559,97 @@ fn eviction_requested_synchronously_answers_with_the_published_state() {
         );
         assert!(response.state.is_none());
     }
+}
+
+#[test]
+fn a_playback_session_beyond_the_limit_fails() {
+    let server = Server::create();
+    let (_, controller_peer) = server.connect_controller();
+    let (client_id, mut renderer) = server.connect_renderer(&controller_peer);
+
+    let refused_session_id = MAXIMUM_PLAYBACK_SESSIONS_PER_CLIENT as u64 + 1;
+    for session_id in 1..=refused_session_id {
+        create_playback_session(&renderer, session_id);
+    }
+    let error_session_id = renderer.wait_for(&server.event_loop, |message| match message {
+        ClientMessage::PlaybackSessionError(error) => Some(error.session_id),
+        _ => None,
+    });
+    assert_eq!(error_session_id, refused_session_id);
+    let connection = find_connection(client_id).unwrap();
+    assert!(connection.find_playback_session(refused_session_id).is_none());
+
+    // A session that goes away makes room for another.
+    renderer.post(messages::DestroyPlaybackSession { session_id: 1 });
+    create_playback_session(&renderer, refused_session_id + 1);
+    let time_limit = TimeLimit::start();
+    while connection.find_playback_session(refused_session_id + 1).is_none() {
+        assert!(!time_limit.has_passed());
+        server.pump();
+    }
+    assert!(renderer.connection.is_open());
+}
+
+#[test]
+fn a_source_buffer_beyond_the_limit_fails() {
+    let server = Server::create();
+    let (_, controller_peer) = server.connect_controller();
+    let (client_id, mut renderer) = server.connect_renderer(&controller_peer);
+
+    create_playback_session(&renderer, 1);
+    let refused_source_buffer_id = MAXIMUM_SOURCE_BUFFERS as u64 + 1;
+    for source_buffer_id in 1..=refused_source_buffer_id {
+        renderer.post(messages::CreateSourceBuffer {
+            session_id: 1,
+            source_buffer_id,
+        });
+    }
+    let error_session_id = renderer.wait_for(&server.event_loop, |message| match message {
+        ClientMessage::PlaybackSessionError(error) => Some(error.session_id),
+        _ => None,
+    });
+    assert_eq!(error_session_id, 1);
+    let session = find_connection(client_id).unwrap().find_playback_session(1).unwrap();
+    assert!(
+        session
+            .source_buffer_published_state(refused_source_buffer_id - 1)
+            .is_some()
+    );
+    assert!(
+        session
+            .source_buffer_published_state(refused_source_buffer_id)
+            .is_none()
+    );
+    assert!(renderer.connection.is_open());
+}
+
+#[test]
+fn a_source_from_a_media_stream_beyond_the_limit_fails() {
+    let server = Server::create();
+    let (_, controller_peer) = server.connect_controller();
+    let (client_id, mut renderer) = server.connect_renderer(&controller_peer);
+
+    let refused_stream_id = MAXIMUM_MEDIA_STREAMS_PER_CLIENT as u64 + 1;
+    for stream_id in 1..=refused_stream_id {
+        renderer.post(messages::CreateMediaStream { stream_id });
+    }
+    create_playback_session(&renderer, 1);
+    renderer.post(messages::AddMediaStreamSource {
+        session_id: 1,
+        stream_id: refused_stream_id,
+    });
+    let failed_stream_id = renderer.wait_for(&server.event_loop, |message| match message {
+        ClientMessage::PlaybackSessionMediaStreamSourceFailed(failed) => {
+            assert_eq!(failed.session_id, 1);
+            Some(failed.stream_id)
+        }
+        _ => None,
+    });
+    assert_eq!(failed_stream_id, refused_stream_id);
+    let connection = find_connection(client_id).unwrap();
+    assert!(connection.find_media_stream(refused_stream_id - 1).is_some());
+    assert!(connection.find_media_stream(refused_stream_id).is_none());
+    assert!(renderer.connection.is_open());
 }
 
 fn shared_buffer_holding(data: &[u8]) -> AnonymousBuffer {

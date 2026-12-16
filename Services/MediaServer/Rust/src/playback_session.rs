@@ -22,7 +22,7 @@ use libaudio_rust::sample_specification::SampleSpecification;
 use libcore_rust::event_loop_handle::EventLoopHandle;
 use libipc_rust::wire::{EndpointMessage, Misbehavior, Utf16String};
 use libmedia_rust::codec_id::CodecID;
-use libmedia_rust::decoder_error::DecoderErrorOr;
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::demuxer::Demuxer;
 use libmedia_rust::demuxer_scan_state::DemuxerScanState;
 use libmedia_rust::frame_flags::FrameFlags;
@@ -125,6 +125,7 @@ impl Drop for PlaybackSession {
 
 // What a renderer could plausibly have to play at once, with room to spare.
 const MAXIMUM_LIVE_SOURCES: usize = 64;
+pub(crate) const MAXIMUM_SOURCE_BUFFERS: usize = 64;
 
 impl PlaybackSession {
     pub fn create(
@@ -733,6 +734,13 @@ impl PlaybackSession {
     pub fn create_source_buffer(&self, source_buffer_id: u64) -> Result<(), Misbehavior> {
         if self.source_buffers.borrow().contains_key(&source_buffer_id) {
             return Err(Misbehavior("Duplicate source buffer ID"));
+        }
+        if self.source_buffers.borrow().len() >= MAXIMUM_SOURCE_BUFFERS {
+            self.post(messages::PlaybackSessionError {
+                session_id: self.id,
+                error: DecoderError::with_description(DecoderErrorCategory::Memory, "Too many source buffers"),
+            });
+            return Ok(());
         }
 
         let mut processor = SourceBufferProcessor::new();
